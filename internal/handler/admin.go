@@ -1,0 +1,559 @@
+package handler
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"iycms/internal/collector"
+	"iycms/internal/middleware"
+	"iycms/internal/model"
+	"iycms/internal/service"
+	"iycms/internal/util"
+)
+
+// AdminHandler 后台 API
+type AdminHandler struct {
+	svc      *service.AdminService
+	collectM *collector.Manager
+}
+
+func NewAdminHandler(svc *service.AdminService, collectM *collector.Manager) *AdminHandler {
+	return &AdminHandler{svc: svc, collectM: collectM}
+}
+
+// ---------- 认证 ----------
+
+// Login 管理员登录
+func (h *AdminHandler) Login(c *gin.Context) {
+	var req struct {
+		Username string `json:"username" binding:"required"`
+		Password string `json:"password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "请输入用户名和密码")
+		return
+	}
+	var admin model.Admin
+	if err := h.svc.DB().Where("admin_name = ?", req.Username).First(&admin).Error; err != nil {
+		// 不区分"用户不存在/密码错误", 防止用户名枚举
+		Fail(c, "用户名或密码错误")
+		return
+	}
+	if !admin.CheckPassword(req.Password) {
+		Fail(c, "用户名或密码错误")
+		return
+	}
+	if admin.AdminStatus != 1 {
+		Fail(c, "账号已被禁用")
+		return
+	}
+	token, err := middleware.GenerateToken(admin.AdminID, admin.AdminName)
+	if err != nil {
+		Fail(c, "生成 token 失败")
+		return
+	}
+	// 更新最后登录
+	h.svc.DB().Model(&admin).Updates(map[string]interface{}{
+		"admin_last_login_time": time.Now().Unix(),
+		"admin_last_login_ip":   c.ClientIP(),
+	})
+	OK(c, gin.H{"token": token, "name": admin.AdminName})
+}
+
+// Dashboard 统计面板
+func (h *AdminHandler) Dashboard(c *gin.Context) {
+	db := h.svc.DB()
+	var vodCount, typeCount, actorCount, taskCount int64
+	db.Model(&model.Vod{}).Count(&vodCount)
+	db.Model(&model.Type{}).Count(&typeCount)
+	db.Model(&model.Actor{}).Count(&actorCount)
+	db.Model(&model.CollectTask{}).Count(&taskCount)
+
+	// 分类视频分布(Top 10)
+	type typeDist struct {
+		Name  string `json:"name"`
+		Count int64  `json:"count"`
+	}
+	var typeDistList []typeDist
+	db.Table("mac_type").
+		Select("mac_type.type_name AS name, COUNT(mac_vod.vod_id) AS count").
+		Joins("LEFT JOIN mac_vod ON mac_vod.type_id = mac_type.type_id").
+		Where("mac_type.type_mid = ?", 1).
+		Group("mac_type.type_id").
+		Order("count DESC").
+		Limit(10).
+		Scan(&typeDistList)
+
+	// 最近7天新增视频趋势
+	type dayTrend struct {
+		Day   string `json:"day"`
+		Count int64  `json:"count"`
+	}
+	var trend []dayTrend
+	db.Raw(`SELECT DATE(FROM_UNIXTIME(vod_time_add)) AS day, COUNT(*) AS count
+		FROM mac_vod WHERE vod_time_add > ? GROUP BY day ORDER BY day ASC`,
+		time.Now().AddDate(0, 0, -7).Unix()).Scan(&trend)
+
+	OK(c, gin.H{
+		"vod_count":     vodCount,
+		"type_count":    typeCount,
+		"actor_count":   actorCount,
+		"task_count":    taskCount,
+		"running_tasks": h.collectM.RunningCount(),
+		"type_dist":     typeDistList,
+		"trend":         trend,
+	})
+}
+
+// ---------- 分类 ----------
+
+func (h *AdminHandler) ListTypes(c *gin.Context) {
+	mid, _ := strconv.Atoi(c.Query("mid"))
+	list, err := h.svc.ListTypes(mid)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, list)
+}
+
+// TypePinyin 生成分类名拼音(前端自动填充英文标识)
+func (h *AdminHandler) TypePinyin(c *gin.Context) {
+	name := c.Query("name")
+	OK(c, gin.H{"pinyin": util.Slugify(name)})
+}
+
+func (h *AdminHandler) SaveType(c *gin.Context) {
+	var t model.Type
+	if err := c.ShouldBindJSON(&t); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if err := h.svc.SaveType(&t); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", t)
+}
+
+// BatchSaveTypes 批量新增分类(支持二级分类)
+func (h *AdminHandler) BatchSaveTypes(c *gin.Context) {
+	var items []model.Type
+	if err := c.ShouldBindJSON(&items); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if len(items) == 0 {
+		Fail(c, "请至少填写一个分类")
+		return
+	}
+	n, err := h.svc.BatchSaveTypes(items)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "成功新增 "+strconv.Itoa(n)+" 个分类", gin.H{"saved": n})
+}
+
+func (h *AdminHandler) DeleteType(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := h.svc.DeleteType(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "删除成功", nil)
+}
+
+// ---------- 视频 ----------
+
+func (h *AdminHandler) ListVods(c *gin.Context) {
+	q := service.AdminVodQuery{
+		TypeID:   intQuery(c, "type_id"),
+		Keyword:  c.Query("keyword"),
+		Status:   intQuery(c, "status"),
+		Page:     intQuery(c, "page"),
+		PageSize: intQuery(c, "pagesize"),
+	}
+	pd, list, err := h.svc.ListVods(q)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	PageResult(c, pd, list)
+}
+
+func (h *AdminHandler) GetVod(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	vod, err := h.svc.GetVod(id)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, vod)
+}
+
+func (h *AdminHandler) SaveVod(c *gin.Context) {
+	var v model.Vod
+	if err := c.ShouldBindJSON(&v); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if v.VodName == "" {
+		Fail(c, "视频名称不能为空")
+		return
+	}
+	if err := h.svc.SaveVod(&v); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", v)
+}
+
+func (h *AdminHandler) DeleteVod(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := h.svc.DeleteVod(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "删除成功", nil)
+}
+
+// DeleteVodsByType 按分类批量删除视频
+func (h *AdminHandler) DeleteVodsByType(c *gin.Context) {
+	typeID, _ := strconv.Atoi(c.Query("type_id"))
+	status, _ := strconv.Atoi(c.Query("status"))
+	n, err := h.svc.DeleteVodsByType(typeID, status)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已删除 %d 条视频", n), gin.H{"deleted": n})
+}
+
+// ClearVods 清空全部视频数据
+func (h *AdminHandler) ClearVods(c *gin.Context) {
+	n, err := h.svc.ClearVods()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已清空 %d 条视频数据", n), gin.H{"deleted": n})
+}
+
+// BatchUpdateVods 批量更新视频(按筛选条件批量改字段)
+func (h *AdminHandler) BatchUpdateVods(c *gin.Context) {
+	var req struct {
+		FilterTypeID int               `json:"filter_type_id"`
+		FilterStatus int               `json:"filter_status"`
+		Update       map[string]string `json:"update"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	n, err := h.svc.BatchUpdateVods(
+		map[string]int{"type_id": req.FilterTypeID, "status": req.FilterStatus},
+		req.Update,
+	)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已批量更新 %d 条视频", n), gin.H{"updated": n})
+}
+
+// ---------- 播放器 ----------
+
+func (h *AdminHandler) ListPlayers(c *gin.Context) {
+	list, err := h.svc.ListPlayers()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, list)
+}
+
+func (h *AdminHandler) SavePlayer(c *gin.Context) {
+	var p model.Player
+	if err := c.ShouldBindJSON(&p); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if err := h.svc.SavePlayer(&p); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", p)
+}
+
+func (h *AdminHandler) DeletePlayer(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := h.svc.DeletePlayer(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "删除成功", nil)
+}
+
+// ---------- 采集规则 ----------
+
+func (h *AdminHandler) ListCollects(c *gin.Context) {
+	list, err := h.svc.ListCollects()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, list)
+}
+
+func (h *AdminHandler) SaveCollect(c *gin.Context) {
+	var rule model.Collect
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if rule.CollectName == "" || rule.CollectURL == "" {
+		Fail(c, "规则名称和接口地址不能为空")
+		return
+	}
+	if err := h.svc.SaveCollect(&rule); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", rule)
+}
+
+func (h *AdminHandler) DeleteCollect(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := h.svc.DeleteCollect(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "删除成功", nil)
+}
+
+// ---------- 采集任务 ----------
+
+func (h *AdminHandler) StartCollect(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	// mode: all=全部 today=今日 week=本周 (默认 all)
+	var hours int
+	switch c.Query("mode") {
+	case "today":
+		hours = 24
+	case "week":
+		hours = 168
+	case "", "all":
+		hours = 0
+	default:
+		Fail(c, "无效的采集模式: "+c.Query("mode"))
+		return
+	}
+	task, err := h.collectM.Start(id, hours)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "采集任务已启动", task)
+}
+
+func (h *AdminHandler) StopCollect(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := h.collectM.Stop(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "已停止", nil)
+}
+
+// RemoteTypes 获取规则的远程分类列表(供绑定分类)
+func (h *AdminHandler) RemoteTypes(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	types, err := h.collectM.FetchRemoteTypes(id)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, types)
+}
+
+// PreviewRemoteTypes 根据前端填写的规则内容(无需已保存)实时获取远程分类列表
+// 用于「手动绑定分类」: 用户填写接口地址后即可获取远程分类并绑定本地分类
+func (h *AdminHandler) PreviewRemoteTypes(c *gin.Context) {
+	var rule model.Collect
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	types, err := h.collectM.FetchRemoteTypesByRule(&rule)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, types)
+}
+
+// ImportRemoteTypes 从资源站接口抓取远程分类并批量导入本地分类
+// 请求体: {collect_url, collect_type} — 自动跳过已存在的同名分类
+func (h *AdminHandler) ImportRemoteTypes(c *gin.Context) {
+	var rule model.Collect
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if rule.CollectURL == "" {
+		Fail(c, "请先填写资源站接口地址")
+		return
+	}
+	types, err := h.collectM.FetchRemoteTypesByRule(&rule)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	if len(types) == 0 {
+		Fail(c, "未从资源站获取到分类")
+		return
+	}
+	names := make([]string, 0, len(types))
+	for _, t := range types {
+		names = append(names, t.TypeName)
+	}
+	added, skipped, err := h.svc.ImportRemoteTypes(names)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("获取到 %d 个远程分类, 新增 %d 个, 跳过已存在 %d 个", len(names), added, skipped),
+		gin.H{"total": len(names), "added": added, "skipped": skipped})
+}
+
+// ---------- 采集分类绑定(苹果CMS模式) ----------
+
+// BindType 绑定远程分类到本地分类
+func (h *AdminHandler) BindType(c *gin.Context) {
+	var req struct {
+		CollectURL   string `json:"collect_url"`
+		RemoteTypeID int    `json:"remote_type_id"`
+		RemoteName   string `json:"remote_name"`
+		LocalTypeID  int    `json:"local_type_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if req.CollectURL == "" || req.RemoteTypeID <= 0 {
+		Fail(c, "缺少采集接口地址或远程分类ID")
+		return
+	}
+	if err := h.collectM.BindType(req.CollectURL, req.RemoteTypeID, req.RemoteName, req.LocalTypeID); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "绑定成功", nil)
+}
+
+// ListBinds 查询某采集接口的全部绑定
+func (h *AdminHandler) ListBinds(c *gin.Context) {
+	url := c.Query("collect_url")
+	if url == "" {
+		Fail(c, "缺少采集接口地址")
+		return
+	}
+	list, err := h.collectM.ListBinds(url)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, list)
+}
+
+// ClearBinds 清除某采集接口的全部绑定
+func (h *AdminHandler) ClearBinds(c *gin.Context) {
+	url := c.Query("collect_url")
+	if url == "" {
+		Fail(c, "缺少采集接口地址")
+		return
+	}
+	n, err := h.collectM.ClearBinds(url)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已清除 %d 条绑定", n), nil)
+}
+
+// ResumeCollect 从中断处继续采集
+func (h *AdminHandler) ResumeCollect(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	task, err := h.collectM.Resume(id)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "已从中断处继续", task)
+}
+
+// ClearTasks 清空已结束的采集任务记录
+func (h *AdminHandler) ClearTasks(c *gin.Context) {
+	n, err := h.collectM.ClearFinished()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已清理 %d 条任务记录", n), nil)
+}
+
+func (h *AdminHandler) ListTasks(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	tasks, err := h.collectM.ListTasks(limit)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, tasks)
+}
+
+func (h *AdminHandler) TaskProgress(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	task, err := h.collectM.Progress(id)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, task)
+}
+
+// ---------- 设置 ----------
+
+func (h *AdminHandler) GetSettings(c *gin.Context) {
+	data, err := h.svc.GetSettings()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, data)
+}
+
+func (h *AdminHandler) SaveSettings(c *gin.Context) {
+	var kv map[string]string
+	if err := c.ShouldBindJSON(&kv); err != nil {
+		Fail(c, "参数错误")
+		return
+	}
+	if err := h.svc.SaveSettings(kv); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", nil)
+}
+
+// Me 当前登录信息
+func (h *AdminHandler) Me(c *gin.Context) {
+	OK(c, gin.H{
+		"admin_id":   c.GetInt("admin_id"),
+		"admin_name": c.GetString("admin_name"),
+	})
+}

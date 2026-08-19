@@ -1,0 +1,31 @@
+# 二进制
+*.exe
+iycms-go
+iycms
+iycms-linux
+iycms-linux-amd64
+
+# 配置(含数据库密码, 只提交 config.example.yaml)
+config.yaml
+
+# 敏感/临时文件
+_tok.txt
+
+# 调试/临时脚本
+_*.ps1
+_*.html
+check_*.ps1
+dump_*.ps1
+scan_ports.ps1
+start_local.ps1
+
+# 未使用的旧模板
+web/vendor/mxpro/
+
+# IDE
+.idea/
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db

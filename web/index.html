@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>影视Go - 高清影视在线观看</title>
+<meta name="description" content="影视Go - 免费高清影视在线观看, 海量电影、电视剧、综艺、动漫, 支持多线路播放、自动连播。">
+<meta name="keywords" content="影视,电影,电视剧,综艺,动漫,在线观看,高清影视">
+<link rel="stylesheet" href="/vendor/element-plus.css">
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/vendor/element-plus.full.min.js"></script>
+<script src="/vendor/hls.min.js"></script>
+<style>
+/* ============ 基础 ============ */
+:root {
+  --primary: #e50914; --primary-2: #ff711f;
+  --bg: #f7f8f9; --card: #fff; --text: #282828; --muted: #8a8f99;
+  --border: #e9ecef; --radius: 6px; --sidebar-w: 200px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+a { text-decoration: none; color: inherit; }
+img { display: block; }
+button { font-family: inherit; }
+
+/* ============ 布局: 左侧固定侧栏 + 顶部吸顶搜索栏 ============ */
+.sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sidebar-w); background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; z-index: 100; }
+.logo { height: 64px; display: flex; align-items: center; padding: 0 22px; font-size: 22px; font-weight: 800; color: var(--primary); border-bottom: 1px solid var(--border); flex-shrink: 0; letter-spacing: 1px; }
+.logo span { color: var(--primary-2); }
+.nav { flex: 1; overflow-y: auto; padding: 12px 10px; scrollbar-width: thin; }
+.nav-item { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-radius: var(--radius); color: #555; font-size: 15px; margin-bottom: 2px; transition: all .15s; }
+.nav-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-item:hover { background: #f5f6f7; color: var(--text); }
+.nav-item.active { background: var(--primary); color: #fff; font-weight: 600; }
+.nav-item .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-hr { height: 1px; background: var(--border); margin: 10px 8px; }
+.nav-bottom { padding: 12px 14px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.nav-bottom a { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.nav-bottom a:hover { color: var(--primary); }
+.nav-bottom svg { width: 15px; height: 15px; }
+
+.header { position: sticky; top: 0; margin-left: var(--sidebar-w); height: 64px; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); z-index: 90; display: flex; align-items: center; padding: 0 30px; box-shadow: 0 1px 0 var(--border); }
+.search { margin-left: auto; width: 100%; max-width: 420px; display: flex; }
+.search input { flex: 1; height: 40px; border: 1px solid var(--border); border-right: none; border-radius: 20px 0 0 20px; padding: 0 18px; font-size: 14px; outline: none; background: #fff; color: var(--text); transition: border-color .2s; }
+.search input:focus { border-color: var(--primary); }
+.search input::placeholder { color: #b9bec7; }
+.search button { width: 62px; height: 40px; border: none; border-radius: 0 20px 20px 0; background: linear-gradient(90deg, var(--primary-2), var(--primary)); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.search button svg { width: 17px; height: 17px; }
+.search button:hover { filter: brightness(1.08); }
+
+.main { margin-left: var(--sidebar-w); padding: 22px 30px 40px; min-height: calc(100vh - 150px); }
+.footer { margin-left: var(--sidebar-w); padding: 24px 30px; text-align: center; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); }
+
+/* 移动端: 侧栏收起, 顶栏下方横向分类条 */
+.mobile-nav { display: none; }
+@media (max-width: 1024px) {
+  :root { --sidebar-w: 0px; }
+  .sidebar { display: none; }
+  .header { padding: 0 16px; }
+  .main { padding: 16px 16px 40px; }
+  .footer { margin-left: 0; padding: 20px 16px; }
+  .mobile-nav { display: flex; gap: 4px; margin-left: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); position: sticky; top: 64px; z-index: 89; overflow-x: auto; padding: 8px 12px; box-shadow: 0 1px 0 var(--border); scrollbar-width: none; }
+  .mobile-nav::-webkit-scrollbar { display: none; }
+  .mobile-nav a { flex-shrink: 0; padding: 6px 16px; border-radius: 16px; font-size: 14px; color: #555; background: #f5f6f7; }
+  .mobile-nav a.active { background: var(--primary); color: #fff; font-weight: 600; }
+}
+
+/* ============ 通用组件 ============ */
+.section-title { display: flex; align-items: center; margin: 26px 0 16px; font-size: 20px; font-weight: 700; }
+.section-title::before { content: ""; width: 5px; height: 20px; background: linear-gradient(180deg, var(--primary-2), var(--primary)); border-radius: 3px; margin-right: 10px; }
+.section-title .more { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 400; cursor: pointer; }
+.section-title .more:hover { color: var(--primary); }
+.loading { text-align: center; padding: 80px 0; color: var(--muted); }
+.empty { text-align: center; color: var(--muted); padding: 70px 0; font-size: 14px; }
+.empty .empty-btn { display: inline-block; margin-top: 16px; padding: 9px 30px; background: linear-gradient(90deg, var(--primary-2), var(--primary)); color: #fff; border-radius: 20px; font-size: 14px; cursor: pointer; }
+.back-btn { color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 16px; font-size: 14px; }
+.back-btn:hover { color: var(--primary); }
+
+/* 视频卡片 */
+.vod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 22px 16px; }
+.vod-card { cursor: pointer; transition: transform .2s; }
+.vod-card:hover { transform: translateY(-4px); }
+.vod-card .pic { position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: #e9ecef; }
+.vod-card .pic img { width: 100%; height: 100%; object-fit: cover; }
+.vod-card .pic .remarks { position: absolute; right: 6px; top: 6px; z-index: 2; background: rgba(229,9,20,.92); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 3px; max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vod-card .pic .score { position: absolute; left: 0; bottom: 0; z-index: 2; background: rgba(0,0,0,.6); color: #ffb400; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 0 var(--radius) 0 0; }
+.vod-card .pic .rank { position: absolute; left: 6px; top: 6px; z-index: 2; background: var(--primary-2); color: #fff; font-size: 12px; font-weight: 700; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; }
+.vod-card .name { margin-top: 10px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.vod-card .sub { margin-top: 3px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+@media (max-width: 559px) {
+  .vod-grid { grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 16px 10px; }
+}
+
+/* ============ 首页轮播 ============ */
+.slide { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: pointer; background: #16181c; }
+.slide-bg { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(22px) brightness(.45); }
+.slide-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.72) 0%, rgba(0,0,0,.35) 45%, rgba(0,0,0,.1) 100%); }
+.slide-info { position: absolute; left: 40px; right: 320px; top: 50%; transform: translateY(-50%); z-index: 2; max-width: 620px; }
+.slide-title { font-size: 32px; font-weight: 800; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.slide-meta { color: #e3e6ea; font-size: 14px; margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.slide-meta .tag { background: rgba(255,255,255,.16); padding: 2px 10px; border-radius: 3px; }
+.slide-meta .score { color: #ffb400; font-weight: 700; }
+.slide-desc { color: #c3c9d1; font-size: 13px; margin-top: 12px; line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.slide-play { margin-top: 20px; display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(90deg, var(--primary-2), var(--primary)); color: #fff; font-weight: 600; padding: 10px 32px; border-radius: 24px; border: none; cursor: pointer; font-size: 15px; box-shadow: 0 8px 16px -6px rgba(229,9,20,.5); }
+.slide-play:hover { filter: brightness(1.08); }
+.slide-poster { position: absolute; right: 40px; top: 50%; transform: translateY(-50%); width: 190px; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; z-index: 2; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+.slide-poster img { width: 100%; height: 100%; object-fit: cover; }
+.el-carousel__indicator { margin: 0 4px; }
+.el-carousel__indicator button { width: 24px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.4); opacity: 1; }
+.el-carousel__indicator.is-active button { background: var(--primary); }
+.el-carousel__arrow { background: rgba(0,0,0,.35); }
+@media (max-width: 1024px) {
+  .el-carousel, .el-carousel__container { height: 300px !important; }
+  .slide-info { left: 20px; right: 150px; }
+  .slide-title { font-size: 22px; }
+  .slide-poster { width: 110px; right: 20px; }
+  .slide-desc { display: none; }
+}
+@media (max-width: 559px) {
+  .el-carousel, .el-carousel__container { height: 240px !important; }
+  .slide-poster { display: none; }
+  .slide-info { right: 20px; }
+}
+
+/* ============ 列表页筛选(maccms 式换行标签) ============ */
+.filter-list { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 18px; margin-bottom: 20px; }
+.filter-row { display: flex; padding: 9px 0; }
+.filter-row + .filter-row { border-top: 1px solid #f1f3f5; }
+.filter-label { flex-shrink: 0; width: 56px; color: #999; font-size: 13px; line-height: 30px; font-weight: 700; }
+.filter-body { flex: 1; display: flex; flex-wrap: wrap; gap: 2px; }
+.filter-chip { padding: 4px 13px; font-size: 13px; color: #555; border-radius: 4px; cursor: pointer; line-height: 22px; transition: all .12s; }
+.filter-chip:hover { color: var(--primary); background: #fff0ec; }
+.filter-chip.active { background: var(--primary); color: #fff; font-weight: 600; }
+.pagination { display: flex; justify-content: center; margin: 30px 0 10px; }
+.el-pagination.is-background .el-pager li.is-active { background-color: var(--primary) !important; }
+.el-pagination.is-background .el-pager li:hover { color: var(--primary); }
+
+/* ============ 详情页 ============ */
+.detail-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 28px; display: flex; gap: 28px; margin-bottom: 20px; }
+.detail-poster { width: 200px; flex-shrink: 0; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: #e9ecef; }
+.detail-poster img { width: 100%; height: 100%; object-fit: cover; }
+.detail-info { flex: 1; min-width: 0; }
+.detail-info h1 { font-size: 28px; line-height: 1.3; }
+.detail-info h1 .year { font-size: 16px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+.detail-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.detail-tags .tag { background: #f5f6f7; color: #555; font-size: 13px; padding: 4px 12px; border-radius: 4px; }
+.detail-tags .tag.hot { background: #fff0ec; color: var(--primary); font-weight: 600; }
+.detail-items { margin-top: 12px; }
+.detail-item { display: flex; font-size: 14px; padding: 6px 0; line-height: 1.7; }
+.detail-item .k { flex-shrink: 0; width: 60px; color: #999; font-weight: 700; }
+.detail-item .v { flex: 1; min-width: 0; word-break: break-all; }
+.detail-item .v .n { cursor: pointer; }
+.detail-item .v .n:hover { color: var(--primary); }
+.detail-item .v .n::after { content: "、"; color: #ccc; }
+.detail-item .v .n:last-child::after { content: ""; }
+.detail-intro { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border); color: #666; font-size: 14px; line-height: 1.9; }
+.detail-actions { margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap; }
+.btn-play { background: linear-gradient(90deg, var(--primary-2), var(--primary)); color: #fff; font-weight: 700; padding: 11px 40px; border-radius: 24px; border: none; cursor: pointer; font-size: 15px; box-shadow: 0 8px 14px -6px rgba(229,9,20,.4); }
+.btn-play:hover { filter: brightness(1.08); }
+.btn-plain { background: #fff; color: #555; padding: 11px 28px; border-radius: 24px; border: 1px solid var(--border); cursor: pointer; font-size: 14px; }
+.btn-plain:hover { color: var(--primary); border-color: var(--primary); }
+@media (max-width: 768px) {
+  .detail-card { flex-direction: column; padding: 20px; }
+  .detail-poster { width: 160px; margin: 0 auto; }
+  .detail-info h1 { font-size: 22px; }
+}
+
+/* 播放线路 + 选集卡片 */
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; margin-bottom: 20px; }
+.panel .section-title { margin: 0 0 14px; font-size: 17px; }
+.line-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.line-tag { cursor: pointer; color: #424242; background: #f5f6f7; padding: 7px 20px; border-radius: 6px; font-size: 14px; transition: all .15s; }
+.line-tag:hover { color: var(--primary); }
+.line-tag.active { color: #fff; background: var(--primary); font-weight: 600; }
+.ep-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; max-height: 400px; overflow-y: auto; padding: 4px; }
+.ep { text-align: center; padding: 9px 4px; border-radius: 6px; background: #f5f6f7; font-size: 13px; cursor: pointer; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: all .12s; }
+.ep:hover { color: var(--primary); }
+.ep.active { background: var(--primary); color: #fff; font-weight: 700; }
+
+/* ============ 播放页 ============ */
+.play-title { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.play-title .pt-name { font-size: 22px; font-weight: 700; }
+.play-title .pt-ep { font-size: 13px; color: var(--primary); }
+.play-layout { display: flex; gap: 20px; align-items: stretch; }
+.player-main { flex: 1; min-width: 0; }
+.player-wrap { aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; position: relative; }
+.player-wrap iframe, .player-wrap video { width: 100%; height: 100%; border: none; display: block; }
+.ep-side { width: 320px; flex-shrink: 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
+.ep-side-head { padding: 16px 18px 10px; border-bottom: 1px solid var(--border); }
+.ep-side-head .name { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-side-head .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.ep-side-tabs { display: flex; gap: 6px; padding: 10px 14px 0; flex-wrap: wrap; }
+.ep-side-tabs .lt { padding: 5px 14px; border-radius: 5px; font-size: 13px; color: #666; background: #f5f6f7; cursor: pointer; }
+.ep-side-tabs .lt.active { background: var(--primary); color: #fff; font-weight: 600; }
+.ep-side-list { flex: 1; overflow-y: auto; padding: 10px 14px 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; align-content: start; }
+.ep-side-list .ep { font-size: 12px; padding: 7px 2px; }
+.play-nav { display: flex; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.play-nav .ep-btn { background: #fff; color: #555; padding: 9px 22px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; font-size: 14px; }
+.play-nav .ep-btn:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
+.play-nav .ep-btn:disabled { opacity: .4; cursor: not-allowed; }
+.auto-next { display: flex; align-items: center; gap: 6px; color: #666; font-size: 13px; cursor: pointer; user-select: none; }
+.auto-next input { accent-color: var(--primary); }
+@media (max-width: 1024px) {
+  .play-layout { flex-direction: column; }
+  .ep-side { width: 100%; }
+  .ep-side-list { max-height: 300px; grid-template-columns: repeat(5, 1fr); }
+}
+
+/* ============ 观看历史 ============ */
+.history-item { display: flex; align-items: center; gap: 16px; padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; cursor: pointer; transition: all .15s; }
+.history-item:hover { box-shadow: 0 4px 14px rgba(0,0,0,.07); transform: translateY(-2px); }
+.history-item .h-pic { width: 72px; aspect-ratio: 2 / 3; border-radius: 5px; overflow: hidden; background: #e9ecef; flex-shrink: 0; }
+.history-item .h-pic img { width: 100%; height: 100%; object-fit: cover; }
+.history-item .h-info { flex: 1; min-width: 0; }
+.history-item .h-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-item .h-ep { font-size: 13px; color: var(--primary); margin-top: 5px; }
+.history-item .h-time { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.history-item .h-go { flex-shrink: 0; background: linear-gradient(90deg, var(--primary-2), var(--primary)); color: #fff; font-size: 13px; font-weight: 600; padding: 8px 20px; border-radius: 18px; border: none; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ============ 左侧导航 ============ -->
+  <aside class="sidebar">
+    <a class="logo" href="#/">影视<span>Go</span></a>
+    <nav class="nav">
+      <a class="nav-item" :class="{active: isHome}" href="#/">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 10.5L12 3l9 7.5V21h-6v-6h-6v6H3z"/></svg>
+        <span class="name">首页</span>
+      </a>
+      <div class="nav-hr"></div>
+      <a class="nav-item" v-for="t in navTypes" :key="t.type_id" :class="{active: isTypeActive(t.type_id)}" :href="'#/list?type_id=' + t.type_id" :title="t.type_name">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>
+        <span class="name">{{ t.type_name }}</span>
+      </a>
+      <div class="nav-hr"></div>
+      <a class="nav-item" :class="{active: view === 'history'}" href="#/history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2.5"/></svg>
+        <span class="name">观看历史</span>
+      </a>
+    </nav>
+    <div class="nav-bottom">
+      <a href="/admin.html" target="_blank">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="7" cy="17" r="2" fill="currentColor"/></svg>
+        <span>后台管理</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- ============ 顶部搜索栏 ============ -->
+  <header class="header">
+    <div class="search">
+      <input type="text" v-model="searchWd" autocomplete="off" placeholder="搜索影片 / 演员 / 导演" @keyup.enter="doSearch">
+      <button type="button" @click="doSearch" title="搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.6-4.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 移动端分类条 -->
+  <div class="mobile-nav">
+    <a href="#/" :class="{active: isHome}">首页</a>
+    <a v-for="t in navTypes" :key="t.type_id" :href="'#/list?type_id=' + t.type_id" :class="{active: isTypeActive(t.type_id)}">{{ t.type_name }}</a>
+    <a href="#/history" :class="{active: view === 'history'}">历史</a>
+  </div>
+
+  <!-- ============ 主内容 ============ -->
+  <main class="main">
+    <!-- 首页 -->
+    <template v-if="view === 'home'">
+      <div v-if="homeLoading" class="loading">加载中...</div>
+      <template v-else-if="home">
+        <el-carousel v-if="home.slides && home.slides.length" height="420px" :interval="5000" arrow="hover">
+          <el-carousel-item v-for="v in home.slides" :key="v.vod_id">
+            <div class="slide" @click="goDetail(v.vod_id)">
+              <div class="slide-bg" :style="{backgroundImage: 'url(' + slidePic(v) + ')'}"></div>
+              <div class="slide-shade"></div>
+              <div class="slide-info">
+                <div class="slide-title">{{ v.vod_name }}</div>
+                <div class="slide-meta">
+                  <span class="tag" v-if="v.vod_year">{{ v.vod_year }}</span>
+                  <span class="tag" v-if="v.vod_area">{{ v.vod_area }}</span>
+                  <span class="tag" v-if="v.vod_class">{{ v.vod_class.split(',')[0] }}</span>
+                  <span class="tag" v-if="v.vod_remarks">{{ v.vod_remarks }}</span>
+                  <span class="score" v-if="v.vod_score">{{ v.vod_score }} 分</span>
+                </div>
+                <div class="slide-desc" v-if="v.vod_blurb || v.vod_content">{{ plainText(v.vod_blurb || v.vod_content, 90) }}</div>
+                <button class="slide-play" @click.stop="goDetail(v.vod_id)">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5l12 7-12 7z"/></svg>
+                  立即播放
+                </button>
+              </div>
+              <div class="slide-poster"><img :src="picUrl(v.vod_pic)" :onerror="onImgErr" loading="lazy"></div>
+            </div>
+          </el-carousel-item>
+        </el-carousel>
+
+        <div class="section-title">最新更新<span class="more" @click="goListByType(0)">更多 ›</span></div>
+        <div class="vod-grid">
+          <div class="vod-card" v-for="v in home.latest" :key="v.vod_id" @click="goDetail(v.vod_id)">
+            <div class="pic">
+              <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+              <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              <span class="score" v-if="v.vod_score >= 7">{{ v.vod_score }}</span>
+            </div>
+            <div class="name">{{ v.vod_name }}</div>
+            <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+          </div>
+        </div>
+
+        <template v-for="t in home.types" :key="t.type_id">
+          <div class="section-title">{{ t.type_name }}<span class="more" @click="goListByType(t.type_id)">更多 ›</span></div>
+          <div class="vod-grid">
+            <div class="vod-card" v-for="(v, i) in (t.vods || []).slice(0, 12)" :key="v.vod_id" @click="goDetail(v.vod_id)">
+              <div class="pic">
+                <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+                <span class="rank" v-if="i < 3">{{ i + 1 }}</span>
+                <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              </div>
+              <div class="name">{{ v.vod_name }}</div>
+              <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </template>
+
+    <!-- 列表页 -->
+    <template v-if="view === 'list'">
+      <div class="section-title" style="margin-top:0">{{ listTitle }}</div>
+      <div class="filter-list">
+        <div class="filter-row" v-if="currentParent && currentParent.children && currentParent.children.length">
+          <span class="filter-label">类型</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: !listQuery.type_id || listQuery.type_id === currentParent.type_id}" @click="setType(currentParent.type_id)">全部</span>
+            <span class="filter-chip" v-for="c in currentParent.children" :key="c.type_id"
+              :class="{active: listQuery.type_id === c.type_id}" @click="setType(c.type_id)">{{ c.type_name }}</span>
+          </div>
+        </div>
+        <div class="filter-row" v-if="classOptions.length">
+          <span class="filter-label">剧情</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: !listQuery.class}" @click="setClass('')">全部</span>
+            <span class="filter-chip" v-for="cl in classOptions" :key="cl"
+              :class="{active: listQuery.class === cl}" @click="setClass(cl)">{{ cl }}</span>
+          </div>
+        </div>
+        <div class="filter-row" v-if="areaOptions.length">
+          <span class="filter-label">地区</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: !listQuery.area}" @click="setArea('')">全部</span>
+            <span class="filter-chip" v-for="a in areaOptions" :key="a"
+              :class="{active: listQuery.area === a}" @click="setArea(a)">{{ a }}</span>
+          </div>
+        </div>
+        <div class="filter-row" v-if="yearOptions.length">
+          <span class="filter-label">年份</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: !listQuery.year}" @click="setYear('')">全部</span>
+            <span class="filter-chip" v-for="y in yearOptions" :key="y"
+              :class="{active: listQuery.year === y}" @click="setYear(y)">{{ y }}</span>
+          </div>
+        </div>
+        <div class="filter-row" v-if="langOptions.length">
+          <span class="filter-label">语言</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: !listQuery.lang}" @click="setLang('')">全部</span>
+            <span class="filter-chip" v-for="l in langOptions" :key="l"
+              :class="{active: listQuery.lang === l}" @click="setLang(l)">{{ l }}</span>
+          </div>
+        </div>
+        <div class="filter-row">
+          <span class="filter-label">排序</span>
+          <div class="filter-body">
+            <span class="filter-chip" :class="{active: listQuery.sort === 'new'}" @click="setSort('new')">最新</span>
+            <span class="filter-chip" :class="{active: listQuery.sort === 'hits'}" @click="setSort('hits')">最热</span>
+            <span class="filter-chip" :class="{active: listQuery.sort === 'score'}" @click="setSort('score')">评分</span>
+          </div>
+        </div>
+      </div>
+      <div v-if="listLoading" class="loading">加载中...</div>
+      <div v-else-if="!listData.length" class="empty">没有符合条件的影片, 换个筛选条件试试吧</div>
+      <template v-else>
+        <div class="vod-grid">
+          <div class="vod-card" v-for="v in listData" :key="v.vod_id" @click="goDetail(v.vod_id)">
+            <div class="pic">
+              <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+              <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              <span class="score" v-if="v.vod_score >= 7">{{ v.vod_score }}</span>
+            </div>
+            <div class="name">{{ v.vod_name }}</div>
+            <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+          </div>
+        </div>
+        <div class="pagination">
+          <el-pagination background layout="prev, pager, next" :total="listTotal"
+            :page-size="listQuery.pagesize" :current-page="listQuery.page" @current-change="setPage" />
+        </div>
+      </template>
+    </template>
+
+    <!-- 详情页 -->
+    <template v-if="view === 'detail'">
+      <div v-if="detailLoading" class="loading">加载中...</div>
+      <div v-else-if="detailError" class="empty">{{ detailError }}<br><span class="empty-btn" @click="backHome">返回首页</span></div>
+      <template v-else-if="detail">
+        <div class="back-btn" @click="backHome">← 返回首页</div>
+        <div class="detail-card">
+          <div class="detail-poster"><img :src="picUrl(detail.vod_pic)" :onerror="onImgErr"></div>
+          <div class="detail-info">
+            <h1>{{ detail.vod_name }}<span class="year" v-if="detail.vod_year">({{ detail.vod_year }})</span></h1>
+            <div class="detail-tags">
+              <span class="tag" v-if="detail.vod_area">{{ detail.vod_area }}</span>
+              <span class="tag" v-if="detail.vod_lang">{{ detail.vod_lang }}</span>
+              <span class="tag" v-if="detail.vod_class">{{ detail.vod_class.split(',').slice(0,3).join(' / ') }}</span>
+              <span class="tag hot" v-if="detail.vod_remarks">{{ detail.vod_remarks }}</span>
+              <span class="tag hot" v-if="detail.vod_score">评分 {{ detail.vod_score }}</span>
+            </div>
+            <div class="detail-items">
+              <div class="detail-item" v-if="detail.vod_director"><span class="k">导演</span><span class="v"><span class="n" v-for="d in splitNames(detail.vod_director)" :key="d" @click="searchByName(d)">{{ d }}</span></span></div>
+              <div class="detail-item" v-if="detail.vod_actor"><span class="k">主演</span><span class="v"><span class="n" v-for="a in splitNames(detail.vod_actor).slice(0, 12)" :key="a" @click="searchByName(a)">{{ a }}</span></span></div>
+              <div class="detail-item" v-if="detail.vod_serial || detail.vod_isend"><span class="k">集数</span><span class="v">{{ detail.vod_serial }}集{{ detail.vod_isend ? ' (已完结)' : ' (连载中)' }}</span></div>
+              <div class="detail-item" v-if="detail.vod_hits"><span class="k">热度</span><span class="v">{{ detail.vod_hits }} 次播放</span></div>
+            </div>
+            <div class="detail-intro" v-if="detail.vod_content || detail.vod_blurb">{{ plainText(detail.vod_content || detail.vod_blurb, 260) }}</div>
+            <div class="detail-actions">
+              <button class="btn-play" v-if="detailProgress" @click="resumePlay">{{ detailProgress.ep_name ? '继续观看 ' + detailProgress.ep_name : '继续观看' }}</button>
+              <button class="btn-play" v-else-if="firstGroup && firstGroup.urls.length" @click="goPlay(0, 0)">立即播放</button>
+              <button class="btn-plain" @click="goListByType()">同类影片</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" v-if="groups.length">
+          <div class="section-title">播放线路</div>
+          <div class="line-tags">
+            <span class="line-tag" v-for="(g, gi) in groups" :key="g.from"
+              :class="{active: activeGroup === gi}" @click="activeGroup = gi">{{ g.name || g.from }}</span>
+          </div>
+          <template v-if="currentGroup && currentGroup.urls.length">
+            <div class="section-title" style="margin-top:18px">选集</div>
+            <div class="ep-list">
+              <span class="ep" v-for="(ep, ei) in currentGroup.urls" :key="ei"
+                @click="goPlay(activeGroup, ei)">{{ ep.name }}</span>
+            </div>
+          </template>
+        </div>
+
+        <template v-if="relate.length">
+          <div class="section-title">相关推荐</div>
+          <div class="vod-grid">
+            <div class="vod-card" v-for="v in relate" :key="v.vod_id" @click="goDetail(v.vod_id)">
+              <div class="pic">
+                <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+                <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              </div>
+              <div class="name">{{ v.vod_name }}</div>
+              <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </template>
+
+    <!-- 播放页 -->
+    <template v-if="view === 'play'">
+      <div v-if="playLoading" class="loading">加载中...</div>
+      <div v-else-if="playError" class="empty">{{ playError }}<br><span class="empty-btn" @click="backDetail">返回详情</span></div>
+      <template v-else-if="playDetail">
+        <div class="back-btn" @click="backDetail">← 返回详情</div>
+        <div class="play-title">
+          <span class="pt-name">{{ playDetail.vod_name }}</span>
+          <span v-if="playCurrentEp" class="pt-ep">正在播放: {{ playCurrentEp.name }}</span>
+        </div>
+        <div class="play-layout">
+          <div class="player-main">
+            <div class="player-wrap">
+              <video id="player" controls playsinline :preload="playerConfig.preload || 'auto'"
+                :poster="picUrl(playDetail.vod_pic)"></video>
+              <iframe id="player-frame" allowfullscreen frameborder="0" scrolling="no"
+                style="display:none;width:100%;height:100%"></iframe>
+            </div>
+            <div class="play-nav" v-if="playCurrentGroup && playCurrentGroup.urls.length">
+              <button class="ep-btn" :disabled="playNid <= 0" @click="switchEp(playNid - 1)">上一集</button>
+              <button class="ep-btn" :disabled="playNid >= playCurrentGroup.urls.length - 1" @click="switchEp(playNid + 1)">下一集</button>
+              <label class="auto-next"><input type="checkbox" v-model="autoNext"> 自动连播</label>
+            </div>
+          </div>
+          <div class="ep-side">
+            <div class="ep-side-head">
+              <div class="name">{{ playDetail.vod_name }}</div>
+              <div class="meta">{{ playDetail.vod_year }} · {{ playDetail.vod_area }}<template v-if="playDetail.vod_remarks"> · {{ playDetail.vod_remarks }}</template></div>
+            </div>
+            <div class="ep-side-tabs" v-if="playGroups.length > 1">
+              <span class="lt" v-for="(g, gi) in playGroups" :key="g.from"
+                :class="{active: playFromIdx === gi}" @click="switchGroup(gi)">{{ g.name || g.from }}</span>
+            </div>
+            <div class="ep-side-list" v-if="playCurrentGroup && playCurrentGroup.urls.length">
+              <span class="ep" v-for="(ep, ei) in playCurrentGroup.urls" :key="ei"
+                :class="{active: playNid === ei}" @click="switchEp(ei)">{{ ep.name }}</span>
+            </div>
+          </div>
+        </div>
+
+        <template v-if="playRelate.length">
+          <div class="section-title">相关推荐</div>
+          <div class="vod-grid">
+            <div class="vod-card" v-for="v in playRelate" :key="v.vod_id" @click="goDetail(v.vod_id)">
+              <div class="pic">
+                <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+                <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              </div>
+              <div class="name">{{ v.vod_name }}</div>
+              <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </template>
+
+    <!-- 观看历史 -->
+    <template v-if="view === 'history'">
+      <div class="section-title" style="margin-top:0">观看历史</div>
+      <div v-if="historyLoading" class="loading">加载中...</div>
+      <div v-else-if="!historyData.length" class="empty">暂无观看记录, 去首页看看吧<br><span class="empty-btn" @click="backHome">去首页</span></div>
+      <template v-else>
+        <div class="history-item" v-for="h in historyData" :key="h.vod_id" @click="goHistoryPlay(h)">
+          <div class="h-pic"><img :src="picUrl(h.vod_pic)" :onerror="onImgErr" loading="lazy"></div>
+          <div class="h-info">
+            <div class="h-name">{{ h.vod_name }}</div>
+            <div class="h-ep" v-if="h.ep_name">看到: {{ h.ep_name }}</div>
+            <div class="h-time">{{ fmtHistoryTime(h.created_at) }}</div>
+          </div>
+          <button class="h-go" @click.stop="goHistoryPlay(h)">继续观看</button>
+        </div>
+      </template>
+    </template>
+
+    <!-- 搜索页 -->
+    <template v-if="view === 'search'">
+      <div class="section-title" style="margin-top:0">"{{ searchKeyword }}" 的搜索结果</div>
+      <div v-if="searchLoading" class="loading">搜索中...</div>
+      <div v-else-if="!searchData.length" class="empty">没有找到 "{{ searchKeyword }}" 相关影片</div>
+      <template v-else>
+        <div class="vod-grid">
+          <div class="vod-card" v-for="v in searchData" :key="v.vod_id" @click="goDetail(v.vod_id)">
+            <div class="pic">
+              <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+              <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+              <span class="score" v-if="v.vod_score >= 7">{{ v.vod_score }}</span>
+            </div>
+            <div class="name">{{ v.vod_name }}</div>
+            <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+          </div>
+        </div>
+        <div class="pagination">
+          <el-pagination background layout="prev, pager, next" :total="searchTotal"
+            :page-size="20" :current-page="searchPage" @current-change="searchPageChange" />
+        </div>
+      </template>
+    </template>
+
+    <!-- 演员页 -->
+    <template v-if="view === 'actor'">
+      <div v-if="actorLoading" class="loading">加载中...</div>
+      <template v-else-if="actor">
+        <div class="back-btn" @click="backHome">← 返回首页</div>
+        <div class="detail-card">
+          <div class="detail-poster"><img :src="actorPicUrl(actor.actor_pic)" :onerror="onImgErr"></div>
+          <div class="detail-info">
+            <h1>{{ actor.actor_name }}<span class="year" v-if="actor.actor_en">{{ actor.actor_en }}</span></h1>
+            <div class="detail-tags">
+              <span class="tag" v-if="actor.actor_sex === 1 || actor.actor_sex === 2">{{ actor.actor_sex === 1 ? '男' : '女' }}</span>
+              <span class="tag" v-if="actor.actor_area">{{ actor.actor_area }}</span>
+              <span class="tag" v-if="actor.actor_starsign">{{ actor.actor_starsign }}</span>
+              <span class="tag" v-if="actor.actor_blood">{{ actor.actor_blood }}型</span>
+              <span class="tag hot" v-if="actor.actor_hits">{{ actor.actor_hits }} 人气</span>
+            </div>
+            <div class="detail-items">
+              <div class="detail-item" v-if="actor.actor_alias"><span class="k">别名</span><span class="v">{{ actor.actor_alias }}</span></div>
+              <div class="detail-item" v-if="actor.actor_birthday"><span class="k">生日</span><span class="v">{{ actor.actor_birthday }}</span></div>
+              <div class="detail-item" v-if="actor.actor_height"><span class="k">身高</span><span class="v">{{ actor.actor_height }}</span></div>
+              <div class="detail-item" v-if="actor.actor_works"><span class="k">代表作</span><span class="v">{{ actor.actor_works }}</span></div>
+            </div>
+            <div class="detail-intro" v-if="actor.actor_content || actor.actor_blurb">{{ plainText(actor.actor_content || actor.actor_blurb, 260) }}</div>
+          </div>
+        </div>
+        <div class="section-title">参演作品</div>
+        <div v-if="actorVodsLoading" class="loading">加载中...</div>
+        <div v-else-if="!actorVods.length" class="empty">暂无相关作品</div>
+        <div class="vod-grid" v-else>
+          <div class="vod-card" v-for="v in actorVods" :key="v.vod_id" @click="goDetail(v.vod_id)">
+            <div class="pic">
+              <img :src="picUrl(v.vod_pic)" loading="lazy" :onerror="onImgErr">
+              <span class="remarks">{{ v.vod_remarks || (v.vod_serial + '集') }}</span>
+            </div>
+            <div class="name">{{ v.vod_name }}</div>
+            <div class="sub">{{ v.vod_year }} · {{ v.vod_area }}</div>
+          </div>
+        </div>
+      </template>
+    </template>
+  </main>
+
+  <footer class="footer">iycms-go · 基于 maccms 数据结构的 Go 视频站</footer>
+</div>
+
+<script>
+const { createApp, ref, computed, watch } = Vue;
+const api = {
+  async get(path) {
+    const r = await fetch('/api/vod' + path);
+    return r.json();
+  }
+};
+
+createApp({
+  setup() {
+    // ---- 路由 ----
+    const view = ref('home');
+    const routeParams = ref({});
+    const parseHash = () => {
+      const h = location.hash.replace(/^#/, '') || '/';
+      const [path, qs] = h.split('?');
+      const params = {};
+      if (qs) qs.split('&').forEach(p => { const [k, v] = p.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
+      const seg = path.split('/').filter(Boolean);
+      if (seg.length === 0) { view.value = 'home'; }
+      else if (seg[0] === 'list') { view.value = 'list'; listQuery.value.type_id = parseInt(params.type_id || '0') || 0; listQuery.value.year = params.year || ''; listQuery.value.area = params.area || ''; listQuery.value.lang = params.lang || ''; listQuery.value.class = params.class || ''; listQuery.value.sort = params.sort || 'new'; listQuery.value.page = parseInt(params.page || '1') || 1; loadList(); }
+      else if (seg[0] === 'detail') { view.value = 'detail'; loadDetail(parseInt(seg[1] || '0')); }
+      else if (seg[0] === 'play') { view.value = 'play'; playVodId.value = parseInt(seg[1] || '0'); playFromIdx.value = parseInt(params.from || '0') || 0; playNid.value = parseInt(params.nid || '0') || 0; loadPlay(); }
+      else if (seg[0] === 'search') { view.value = 'search'; searchKeyword.value = params.wd || ''; loadSearch(); }
+      else if (seg[0] === 'history') { view.value = 'history'; loadHistory(); }
+      else if (seg[0] === 'actor') { view.value = 'actor'; loadActor(parseInt(seg[1] || '0')); }
+      else view.value = 'home';
+    };
+    const goDetail = (id) => { location.hash = '#/detail/' + id; };
+    const backHome = () => { location.hash = '#/'; };
+    // 拆分演员/导演名字(逗号/空格分隔)
+    const splitNames = (s) => {
+      if (!s) return [];
+      return s.split(/[,，、\s]+/).filter(x => x && x.trim());
+    };
+    // 按名字搜索作品
+    const searchByName = (name) => {
+      location.hash = '#/search?wd=' + encodeURIComponent(name.trim());
+    };
+    const isHome = computed(() => view.value === 'home');
+    // 导航高亮: 选中二级分类时高亮其顶级分类
+    const currentParent = computed(() => {
+      const tid = listQuery.value.type_id;
+      if (!tid) return null;
+      for (const t of navTypes.value) {
+        if (t.type_id === tid) return t;
+        if ((t.children || []).some(c => c.type_id === tid)) return t;
+      }
+      return null;
+    });
+    const isTypeActive = (tid) => {
+      const cur = listQuery.value.type_id;
+      if (view.value !== 'list') return false;
+      if (cur === tid) return true;
+      const t = navTypes.value.find(x => x.type_id === tid);
+      return !!(t && (t.children || []).some(c => c.type_id === cur));
+    };
+    window.addEventListener('hashchange', parseHash);
+
+    // ---- 首页 ----
+    const home = ref(null);
+    const homeLoading = ref(true);
+    const navTypes = ref([]);
+    const loadHome = async () => {
+      homeLoading.value = true;
+      const r = await api.get('/home');
+      if (r.code === 0) {
+        home.value = r.data;
+        navTypes.value = r.data.types || [];
+      }
+      homeLoading.value = false;
+    };
+
+    // ---- 列表 ----
+    const listQuery = ref({ type_id: 0, page: 1, pagesize: 20, sort: 'new', year: '', area: '', lang: '', class: '' });
+    const listData = ref([]);
+    const listTotal = ref(0);
+    const listLoading = ref(false);
+    const yearOptions = ref([]);
+    const areaOptions = ref([]);
+    const langOptions = ref([]);
+    const classOptions = ref([]);
+    const listTitle = computed(() => {
+      const tid = listQuery.value.type_id;
+      if (!tid) return '全部影片';
+      for (const t of navTypes.value) {
+        if (t.type_id === tid) return t.type_name;
+        const c = (t.children || []).find(x => x.type_id === tid);
+        if (c) return t.type_name + ' · ' + c.type_name;
+      }
+      return '影片列表';
+    });
+    // 统一生成列表页 hash, 保证所有筛选条件可分享/可回退
+    const listHash = () => {
+      const q = { type_id: listQuery.value.type_id, sort: listQuery.value.sort };
+      if (listQuery.value.year) q.year = listQuery.value.year;
+      if (listQuery.value.area) q.area = listQuery.value.area;
+      if (listQuery.value.lang) q.lang = listQuery.value.lang;
+      if (listQuery.value.class) q.class = listQuery.value.class;
+      if (listQuery.value.page > 1) q.page = listQuery.value.page;
+      return '#/list?' + new URLSearchParams(q).toString();
+    };
+    const loadList = async () => {
+      listLoading.value = true;
+      const q = new URLSearchParams();
+      if (listQuery.value.type_id) q.set('type_id', listQuery.value.type_id);
+      q.set('page', listQuery.value.page);
+      q.set('pagesize', listQuery.value.pagesize);
+      q.set('sort', listQuery.value.sort);
+      if (listQuery.value.year) q.set('year', listQuery.value.year);
+      if (listQuery.value.area) q.set('area', listQuery.value.area);
+      if (listQuery.value.lang) q.set('lang', listQuery.value.lang);
+      if (listQuery.value.class) q.set('class', listQuery.value.class);
+      const r = await api.get('/list?' + q.toString());
+      if (r.code === 0) {
+        listData.value = r.data.list || [];
+        listTotal.value = r.data.total || 0;
+      }
+      listLoading.value = false;
+    };
+    const setType = (id) => { listQuery.value.type_id = id; listQuery.value.page = 1; location.hash = listHash(); };
+    const setSort = (s) => { listQuery.value.sort = s; listQuery.value.page = 1; location.hash = listHash(); };
+    const setYear = (y) => { listQuery.value.year = y; listQuery.value.page = 1; location.hash = listHash(); };
+    const setArea = (a) => { listQuery.value.area = a; listQuery.value.page = 1; location.hash = listHash(); };
+    const setLang = (l) => { listQuery.value.lang = l; listQuery.value.page = 1; location.hash = listHash(); };
+    const setClass = (cl) => { listQuery.value.class = cl; listQuery.value.page = 1; location.hash = listHash(); };
+    const setPage = (p) => { listQuery.value.page = p; location.hash = listHash(); };
+    const goListByType = (typeId) => {
+      // 传入分类 ID 时跳该分类; 否则详情页跳本片分类, 首页跳全部
+      let tid = typeId;
+      if (tid === undefined) tid = detail.value ? detail.value.type_id : 0;
+      location.hash = '#/list?type_id=' + (tid || 0);
+    };
+
+    // ---- 详情 ----
+    const detail = ref(null);
+    const detailLoading = ref(false);
+    const detailError = ref('');
+    const relate = ref([]);
+    const groups = ref([]);
+    const activeGroup = ref(0);
+    const detailProgress = ref(null); // 记忆播放进度
+    const currentGroup = computed(() => groups.value[activeGroup.value]);
+    const firstGroup = computed(() => groups.value[0]);
+    const loadDetail = async (id) => {
+      if (!id) { detailError.value = '影片不存在或已下架'; return; }
+      detailLoading.value = true;
+      detailError.value = '';
+      detail.value = null; groups.value = []; activeGroup.value = 0; relate.value = []; detailProgress.value = null;
+      const r = await api.get('/detail/' + id);
+      if (r.code === 0 && r.data && r.data.vod) {
+        detail.value = r.data.vod;
+        groups.value = r.data.play_groups || [];
+        relate.value = r.data.relate || [];
+      } else {
+        detailError.value = '影片不存在或已下架';
+      }
+      detailLoading.value = false;
+      // 记忆播放: 异步获取播放进度
+      api.get('/progress/' + id).then(pr => {
+        if (pr.code === 0 && pr.data && pr.data.found) {
+          detailProgress.value = { from_idx: pr.data.from_idx, nid: pr.data.nid, ep_name: pr.data.ep_name };
+        }
+      }).catch(() => {});
+    };
+    // 继续播放: 从上次进度跳转播放页
+    const resumePlay = () => {
+      if (!detail.value || !detailProgress.value) return;
+      const from = detailProgress.value.from_idx || 0;
+      const nid = detailProgress.value.nid || 0;
+      location.hash = '#/play/' + detail.value.vod_id + '?from=' + from + '&nid=' + nid;
+    };
+    // 跳转独立播放页: #/play/:vodId?from=线路下标&nid=集数下标
+    const goPlay = (groupIdx, epIdx) => {
+      if (!detail.value) return;
+      const id = detail.value.vod_id;
+      location.hash = '#/play/' + id + '?from=' + groupIdx + '&nid=' + epIdx;
+    };
+
+    // ---- 播放页 ----
+    const playVodId = ref(0);
+    const playFromIdx = ref(0);
+    const playNid = ref(0);
+    const playDetail = ref(null);
+    const playGroups = ref([]);
+    const playRelate = ref([]);
+    const playLoading = ref(false);
+    const playError = ref('');
+    // 播放器配置(从后台设置读取): 解析接口/自动连播/预加载
+    const playerConfig = ref({ jx_url: '', jx_enable: true, auto_next: true, preload: 'auto' });
+    const autoNext = ref(true);
+    let hlsIns = null;           // hls.js 实例
+    const playCurrentGroup = computed(() => playGroups.value[playFromIdx.value]);
+    const playCurrentEp = computed(() => {
+      const g = playCurrentGroup.value;
+      return g && g.urls[playNid.value] ? g.urls[playNid.value] : null;
+    });
+    // 播放地址: 直链 mp4/webm/ogg 直接用原生 video; m3u8 交给 hls.js
+    const isHls = (url) => /\.m3u8($|\?)/i.test(url);
+    const loadPlay = async () => {
+      if (!playVodId.value) { playError.value = '影片不存在或已下架'; return; }
+      await loadPlayerConfig(); // 确保播放前已加载解析接口配置
+      playLoading.value = true;
+      playError.value = '';
+      playDetail.value = null; playGroups.value = []; playRelate.value = [];
+      const r = await api.get('/detail/' + playVodId.value);
+      if (r.code === 0 && r.data && r.data.vod) {
+        playDetail.value = r.data.vod;
+        playGroups.value = r.data.play_groups || [];
+        playRelate.value = r.data.relate || [];
+        // 越界保护
+        if (playFromIdx.value >= playGroups.value.length) playFromIdx.value = 0;
+        const g = playCurrentGroup.value;
+        if (g && playNid.value >= g.urls.length) playNid.value = 0;
+        if (!playGroups.value.length) playNid.value = -1;
+      } else {
+        playError.value = '影片不存在或已下架';
+      }
+      playLoading.value = false;
+      // 等待 DOM 渲染后初始化播放器
+      await Vue.nextTick();
+      initPlayer();
+    };
+    const stopHls = () => {
+      if (hlsIns) { try { hlsIns.destroy(); } catch (e) {} hlsIns = null; }
+    };
+    const initPlayer = () => {
+      const el = document.getElementById('player');
+      const frame = document.getElementById('player-frame');
+      if (!el) return;
+      const ep = playCurrentEp.value;
+      stopHls();
+      // 无集数可播: 隐藏两个播放器
+      if (!ep) {
+        el.style.display = 'none';
+        if (frame) frame.style.display = 'none';
+        return;
+      }
+      const src = ep.url;
+      // 重置 onended
+      el.onended = null;
+      if (isHls(src)) {
+        // m3u8: 优先原生支持(桌面 Safari), 否则 hls.js, 最后回退解析 iframe
+        const canNative = el.canPlayType && el.canPlayType('application/vnd.apple.mpegurl');
+        if (window.Hls && !canNative) {
+          el.style.display = 'block';
+          if (frame) frame.style.display = 'none';
+          hlsIns = new Hls();
+          hlsIns.loadSource(src);
+          hlsIns.attachMedia(el);
+          hlsIns.on(Hls.Events.ERROR, (e, data) => {
+            if (data.fatal) { stopHls(); fallbackIframe(src); }
+          });
+          el.play().catch(() => {});
+        } else if (canNative) {
+          el.style.display = 'block';
+          if (frame) frame.style.display = 'none';
+          el.src = src;
+          el.play().catch(() => {});
+        } else {
+          fallbackIframe(src);
+          return;
+        }
+      } else {
+        // 直链视频
+        el.style.display = 'block';
+        if (frame) frame.style.display = 'none';
+        el.src = src;
+        el.play().catch(() => {});
+      }
+      // 自动连播
+      el.onended = () => {
+        if (autoNext.value && playCurrentGroup.value && playNid.value < playCurrentGroup.value.urls.length - 1) {
+          switchEp(playNid.value + 1);
+        }
+      };
+      // 上报播放日志(含线路/集数进度, 用于记忆播放)
+      api.get('/play?id=' + playVodId.value + '&ep=' + encodeURIComponent(ep.name || '')
+        + '&from=' + playFromIdx.value + '&nid=' + playNid.value).catch(() => {});
+    };
+    // 回退: 无 HLS 能力时用配置的解析接口 iframe(不影响 video 元素结构)
+    const fallbackIframe = (src) => {
+      const el = document.getElementById('player');
+      const frame = document.getElementById('player-frame');
+      if (frame) frame.style.display = 'none';
+      if (el) el.style.display = 'block';
+      // 解析接口禁用或未配置时, 提示用户
+      if (!playerConfig.value.jx_enable || !playerConfig.value.jx_url) {
+        if (el) { el.removeAttribute('src'); el.load(); }
+        if (window.ElementPlus) {
+          ElementPlus.ElMessage({ message: '当前浏览器无法直接播放该视频, 且未配置解析接口', type: 'warning' });
+        }
+        return;
+      }
+      if (frame) {
+        frame.src = playerConfig.value.jx_url + encodeURIComponent(src);
+        frame.style.display = 'block';
+      }
+      if (el) el.style.display = 'none';
+    };
+    const switchGroup = (gi) => {
+      if (gi < 0 || gi >= playGroups.value.length) return;
+      playFromIdx.value = gi;
+      playNid.value = 0;
+      initPlayer();
+    };
+    const switchEp = (ei) => {
+      const g = playCurrentGroup.value;
+      if (!g || ei < 0 || ei >= g.urls.length) return;
+      playNid.value = ei;
+      initPlayer();
+    };
+    const backDetail = () => { location.hash = '#/detail/' + playVodId.value; };
+
+    // ---- 搜索 ----
+    const searchWd = ref('');
+    const searchKeyword = ref('');
+    const searchData = ref([]);
+    const searchTotal = ref(0);
+    const searchPage = ref(1);
+    const searchLoading = ref(false);
+    const doSearch = () => {
+      const wd = searchWd.value.trim();
+      if (!wd) return;
+      location.hash = '#/search?wd=' + encodeURIComponent(wd);
+    };
+    const loadSearch = async () => {
+      if (!searchKeyword.value) return;
+      searchLoading.value = true;
+      const r = await api.get('/search?wd=' + encodeURIComponent(searchKeyword.value) + '&page=' + searchPage.value + '&pagesize=20');
+      if (r.code === 0) {
+        searchData.value = r.data.list || [];
+        searchTotal.value = r.data.total || 0;
+      }
+      searchLoading.value = false;
+    };
+    const searchPageChange = (p) => {
+      searchPage.value = p;
+      loadSearch();
+    };
+
+    // ---- 观看历史 ----
+    const historyData = ref([]);
+    const historyLoading = ref(false);
+    const loadHistory = async () => {
+      historyLoading.value = true;
+      const r = await api.get('/history?limit=50');
+      if (r.code === 0) historyData.value = r.data || [];
+      historyLoading.value = false;
+    };
+    // 从历史记录继续播放
+    const goHistoryPlay = (h) => {
+      location.hash = '#/play/' + h.vod_id + '?from=' + (h.from_idx || 0) + '&nid=' + (h.nid || 0);
+    };
+    // 历史时间格式化
+    const fmtHistoryTime = (ts) => {
+      if (!ts) return '';
+      const d = new Date(ts * 1000);
+      const now = Date.now();
+      const diff = now - d.getTime();
+      if (diff < 60 * 1000) return '刚刚';
+      if (diff < 3600 * 1000) return Math.floor(diff / 60000) + ' 分钟前';
+      if (diff < 86400 * 1000) return Math.floor(diff / 3600000) + ' 小时前';
+      const p = (n) => (n < 10 ? '0' + n : '' + n);
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    };
+
+    // ---- 演员详情 ----
+    const actor = ref(null);
+    const actorLoading = ref(false);
+    const actorVods = ref([]);
+    const actorVodsLoading = ref(false);
+    const loadActor = async (id) => {
+      if (!id) return;
+      actorLoading.value = true;
+      actor.value = null; actorVods.value = [];
+      const r = await api.get('/actor/' + id + '?page=1&pagesize=30');
+      if (r.code === 0) {
+        actor.value = r.data.actor;
+        actorVods.value = r.data.list || [];
+      }
+      actorLoading.value = false;
+    };
+    const actorPicUrl = (url) => url || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="%23e9ecef"/></svg>';
+
+    // 加载播放器配置(解析接口/自动连播/预加载)
+    const loadPlayerConfig = async () => {
+      try {
+        const r = await api.get('/player-config');
+        if (r.code === 0 && r.data) {
+          playerConfig.value = {
+            jx_url: r.data.jx_url || '',
+            jx_enable: r.data.jx_enable !== false && r.data.jx_enable !== 0,
+            auto_next: r.data.auto_next !== false && r.data.auto_next !== 0,
+            preload: r.data.preload || 'auto',
+          };
+          autoNext.value = playerConfig.value.auto_next;
+        }
+      } catch (e) { /* 忽略, 使用默认值 */ }
+    };
+
+    // ---- 工具 ----
+    const picUrl = (url) => url || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="%23e9ecef"/></svg>';
+    // 轮播图: 优先横版幻灯图, 缺省回退竖版海报
+    const slidePic = (v) => v.vod_pic_slide || v.vod_pic || '';
+    // 去除 HTML 标签并截断(简介/轮播文案)
+    const plainText = (s, max) => {
+      if (!s) return '';
+      const t = String(s).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      return max && t.length > max ? t.slice(0, max) + '...' : t;
+    };
+    const onImgErr = 'this.onerror=null;this.src="data:image/svg+xml;utf8,<svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;300&quot; height=&quot;450&quot;><rect width=&quot;100%&quot; height=&quot;100%&quot; fill=&quot;%23e9ecef&quot;/></svg>"';
+
+    // 初始化
+    Promise.all([
+      loadHome(),
+      api.get('/types').then(r => { if (r.code === 0) navTypes.value = r.data || []; }),
+      api.get('/filters').then(r => {
+        if (r.code === 0) {
+          classOptions.value = r.data.classes || [];
+          areaOptions.value = r.data.areas || [];
+          langOptions.value = r.data.langs || [];
+          yearOptions.value = r.data.years || [];
+        }
+      }),
+      loadPlayerConfig(),
+    ]);
+    parseHash();
+
+    return {
+      view, isHome, isTypeActive, navTypes, currentParent,
+      home, homeLoading, goDetail, backHome,
+      listQuery, listData, listTotal, listLoading, yearOptions, areaOptions, langOptions, classOptions, listTitle,
+      setType, setSort, setYear, setArea, setLang, setClass, setPage, goListByType,
+      detail, detailLoading, detailError, relate, groups, activeGroup,
+      currentGroup, firstGroup, goPlay, detailProgress, resumePlay,
+      playVodId, playFromIdx, playNid, playDetail, playGroups, playRelate, playLoading, playError,
+      playCurrentGroup, playCurrentEp, autoNext, switchGroup, switchEp, backDetail, playerConfig,
+      searchWd, searchKeyword, searchData, searchTotal, searchPage, searchLoading,
+      doSearch, searchPageChange, splitNames, searchByName,
+      historyData, historyLoading, loadHistory, goHistoryPlay, fmtHistoryTime,
+      actor, actorLoading, actorVods, actorVodsLoading, loadActor, actorPicUrl,
+      picUrl, slidePic, plainText, onImgErr,
+    };
+  }
+}).use(ElementPlus).mount('#app');
+</script>
+</body>
+</html>

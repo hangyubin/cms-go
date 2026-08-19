@@ -1,0 +1,30 @@
+server:
+  port: 8080
+  jwt_secret: "please-change-me-to-a-random-secret"
+  admin_user: "admin"
+  admin_pass: "admin888"
+  site_name: "苹果CMS Go版"
+  site_logo: ""
+  site_keywords: "电影,电视剧,动漫"
+  site_desc: "基于 maccms 改造的 Go 视频站"
+
+db:
+  host: "127.0.0.1"
+  port: 3306
+  user: "root"
+  password: "root"
+  name: "maccms10"
+  prefix: "mac_"
+  charset: "utf8mb4"
+
+collect:
+  worker_count: 10      # 并发采集 worker 数(固定间隔模式下请求严格串行, worker 数不影响请求速率)
+  page_size: 20         # 采集接口单页条数
+  max_pages: 0          # 单任务最大页数, 0 表示不限
+  timeout_sec: 30
+  interval_ms: 500      # 两次请求的固定间隔毫秒数(500 = 每秒2次请求, 实测不触发429的最快值)
+  retry_count: 3
+  sync_pics: false
+
+cache:
+  type: "memory"        # memory / file

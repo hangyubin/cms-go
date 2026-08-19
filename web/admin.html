@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iycms-go 后台管理</title>
+<link rel="stylesheet" href="/vendor/element-plus.css">
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/vendor/element-plus.full.min.js"></script>
+<style>
+:root { --primary: #e50914; --primary2: #ff711f; --bg: #f7f8f9; --card: #ffffff; --text: #333333; --muted: #909399; --border: #ebeef5; --el-color-primary: #e50914; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: "PingFang SC","Microsoft YaHei",sans-serif; background: var(--bg); color: var(--text); }
+/* 登录页 */
+.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #ff711f 0%, #e50914 100%); padding: 20px; }
+.login-card { width: 400px; max-width: 100%; padding: 42px 40px; background: #fff; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.login-card h1 { text-align: center; margin-bottom: 8px; font-size: 26px; color: var(--primary); }
+.login-card .sub { text-align: center; color: #999; font-size: 13px; margin-bottom: 28px; }
+.login-input { width: 100%; height: 42px; padding: 0 14px; margin-bottom: 16px; border: 1px solid #dcdfe6; border-radius: 8px; font-size: 14px; outline: none; transition: border-color .2s; background: #fff; color: #333; }
+.login-input:focus { border-color: var(--primary); }
+.login-btn { width: 100%; height: 42px; border: none; border-radius: 8px; background: linear-gradient(to right, var(--primary2), var(--primary)); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.login-btn:hover { opacity: .9; }
+.login-btn:disabled { opacity: .6; cursor: not-allowed; }
+.login-error { color: #f56c6c; font-size: 13px; margin-bottom: 12px; min-height: 18px; text-align: center; }
+/* 布局 */
+.layout { display: flex; min-height: 100vh; }
+.sidebar { width: 220px; background: #fff; color: var(--text); flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--border); box-shadow: 2px 0 8px rgba(0,0,0,.03); }
+.sidebar .brand { padding: 22px 20px; font-size: 19px; font-weight: 800; border-bottom: 1px solid var(--border); color: #222; }
+.sidebar .brand span { color: var(--primary); }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar { background: #fff; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+.content { padding: 24px; flex: 1; }
+.menu-group-title { padding: 18px 22px 8px; font-size: 12px; color: #c0c4cc; font-weight: 600; letter-spacing: 1px; user-select: none; }
+.menu-item { padding: 12px 22px; cursor: pointer; font-size: 14px; color: #606266; transition: all .2s; border-left: 3px solid transparent; display: flex; align-items: center; gap: 10px; }
+.menu-item-icon { font-size: 16px; width: 20px; text-align: center; flex-shrink: 0; }
+.menu-item:hover { background: #fff0ec; color: var(--primary); }
+.menu-item.active { background: #fff0ec; color: var(--primary); font-weight: 600; border-left-color: var(--primary); }
+.page-title { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+.toolbar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+.toolbar .spacer { flex: 1; }
+.dialog-row { display: flex; gap: 12px; }
+/* 仪表盘 */
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.stat-card { background: #fff; border-radius: 12px; padding: 22px; box-shadow: 0 2px 8px rgba(0,0,0,.05); position: relative; overflow: hidden; transition: transform .2s; }
+.stat-card:hover { transform: translateY(-3px); }
+.stat-card .num { font-size: 32px; font-weight: 800; margin-top: 8px; color: #222; }
+.stat-card .label { color: var(--muted); font-size: 13px; }
+.stat-card .icon { position: absolute; right: 16px; top: 16px; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.stat-card .icon.c1 { background: #fff0ec; }
+.stat-card .icon.c2 { background: #e6f7ff; }
+.stat-card .icon.c3 { background: #f6ffed; }
+.stat-card .icon.c4 { background: #fffbe6; }
+.stat-card .icon.c5 { background: #f9f0ff; }
+.chart-card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+.chart-title { font-size: 15px; font-weight: 700; color: #222; margin-bottom: 14px; }
+.bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.bar-row .bar-name { width: 90px; font-size: 13px; color: #606266; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.bar-row .bar-track { flex: 1; background: #f5f7fa; border-radius: 4px; height: 20px; overflow: hidden; }
+.bar-row .bar-fill { height: 100%; border-radius: 4px; transition: width .4s; }
+.bar-row .bar-val { width: 40px; font-size: 12px; color: #909399; flex-shrink: 0; }
+.task-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; background: #fff; }
+/* 响应式 */
+@media (max-width: 768px) {
+  .sidebar { position: fixed; left: 0; top: 0; z-index: 1000; transform: translateX(-100%); transition: transform .25s; }
+  .sidebar.open { transform: translateX(0); }
+  .content { padding: 14px; }
+  .topbar { padding: 12px 16px; }
+  .stat-cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat-card { padding: 16px; }
+  .stat-card .num { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 登录页 -->
+  <div v-if="!token" class="login-wrap">
+    <div class="login-card">
+      <h1>iycms-go</h1>
+      <div class="sub">后台管理系统</div>
+      <form @submit.prevent="doLogin">
+        <input class="login-input" v-model="loginForm.username" placeholder="用户名" autocomplete="username" />
+        <input class="login-input" v-model="loginForm.password" type="password" placeholder="密码" autocomplete="current-password" />
+        <div class="login-error" v-if="loginError">{{ loginError }}</div>
+        <button class="login-btn" type="submit" :disabled="loginLoading">{{ loginLoading ? '登录中...' : '登 录' }}</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 主界面 -->
+  <div v-else class="layout">
+    <aside class="sidebar">
+      <div class="brand">iycms<span>-go</span> 后台</div>
+      <!-- 模块分组(苹果CMS式: 组名 + 二级菜单) -->
+      <template v-for="(group, gi) in menuGroups" :key="gi">
+        <div class="menu-group-title">{{ group.name }}</div>
+        <div class="menu-item" v-for="item in group.items" :key="item.key"
+          :class="{active: menu === item.key}" @click="switchMenu(item.key)">
+          <span class="menu-item-icon">{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </div>
+      </template>
+    </aside>
+    <div class="main">
+      <div class="topbar">
+        <span style="font-weight:600">{{ currentMenuName }}</span>
+        <span style="color:#909399">欢迎, {{ adminName }} <el-button size="small" text @click="logout">退出登录</el-button></span>
+      </div>
+      <div class="content">
+        <!-- 仪表盘 -->
+        <template v-if="menu === 'dashboard'">
+          <div class="page-title">仪表盘</div>
+          <div class="stat-cards">
+            <div class="stat-card"><div class="icon c1">🎬</div><div class="label">视频总数</div><div class="num">{{ stats.vod_count || 0 }}</div></div>
+            <div class="stat-card"><div class="icon c2">📂</div><div class="label">分类数</div><div class="num">{{ stats.type_count || 0 }}</div></div>
+            <div class="stat-card"><div class="icon c3">👤</div><div class="label">演员数</div><div class="num">{{ stats.actor_count || 0 }}</div></div>
+            <div class="stat-card"><div class="icon c4">📥</div><div class="label">采集任务</div><div class="num">{{ stats.task_count || 0 }}</div></div>
+            <div class="stat-card"><div class="icon c5">⚡</div><div class="label">运行中任务</div><div class="num" style="color:#67c23a">{{ stats.running_tasks || 0 }}</div></div>
+          </div>
+
+          <!-- 分类分布 + 7日趋势 -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:20px">
+            <div class="chart-card">
+              <div class="chart-title">分类视频分布 Top10</div>
+              <div class="bar-row" v-for="d in (stats.type_dist || [])" :key="d.name">
+                <span class="bar-name">{{ d.name }}</span>
+                <div class="bar-track"><div class="bar-fill" :style="'width:' + typeDistPercent(d.count) + '%;background:linear-gradient(90deg,#ff711f,#e50914)'"></div></div>
+                <span class="bar-val">{{ d.count }}</span>
+              </div>
+              <div v-if="!(stats.type_dist || []).length" style="color:#909399;font-size:13px;text-align:center;padding:20px">暂无数据</div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title">最近7天新增</div>
+              <div class="bar-row" v-for="t in (stats.trend || [])" :key="t.day">
+                <span class="bar-name">{{ t.day }}</span>
+                <div class="bar-track"><div class="bar-fill" :style="'width:' + trendPercent(t.count) + '%;background:#409eff'"></div></div>
+                <span class="bar-val">{{ t.count }}</span>
+              </div>
+              <div v-if="!(stats.trend || []).length" style="color:#909399;font-size:13px;text-align:center;padding:20px">暂无数据</div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 视频管理 -->
+        <template v-if="menu === 'vods'">
+          <div class="page-title">视频管理</div>
+          <div class="toolbar">
+            <el-select v-model="vodQuery.type_id" placeholder="全部分类" clearable style="width:150px">
+              <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option>
+            </el-select>
+            <el-select v-model="vodQuery.status" placeholder="状态" style="width:110px">
+              <el-option label="全部" :value="0"></el-option><el-option label="已审核" :value="1"></el-option><el-option label="待审核" :value="2"></el-option>
+            </el-select>
+            <el-input v-model="vodQuery.keyword" placeholder="搜索片名" clearable style="width:200px" @keyup.enter="loadVods"></el-input>
+            <el-button type="primary" @click="loadVods">查询</el-button>
+            <div class="spacer"></div>
+            <el-button type="danger" plain @click="clearVodsByType">按分类删除</el-button>
+            <el-button type="danger" @click="clearAllVods">清空全部数据</el-button>
+            <el-button type="primary" plain @click="openBatchUpdate">批量编辑</el-button>
+            <el-button type="warning" @click="openVodEdit(null)">新增视频</el-button>
+          </div>
+          <el-table :data="vods" border stripe v-loading="vodLoading" size="default">
+            <el-table-column prop="vod_id" label="ID" width="70"></el-table-column>
+            <el-table-column label="海报" width="70">
+              <template #default="s"><img :src="s.row.vod_pic || picHolder" style="width:40px;height:54px;object-fit:cover;border-radius:4px;background:#eee"></template>
+            </el-table-column>
+            <el-table-column prop="vod_name" label="名称" min-width="180" show-overflow-tooltip></el-table-column>
+            <el-table-column label="分类" width="90">
+              <template #default="s">{{ typeMap[s.row.type_id] || ('#' + s.row.type_id) }}</template>
+            </el-table-column>
+            <el-table-column prop="vod_year" label="年份" width="80"></el-table-column>
+            <el-table-column prop="vod_area" label="地区" width="80"></el-table-column>
+            <el-table-column prop="vod_remarks" label="备注" width="100" show-overflow-tooltip></el-table-column>
+            <el-table-column label="状态" width="80">
+              <template #default="s"><el-tag :type="s.row.vod_status === 1 ? 'success' : 'warning'" size="small">{{ s.row.vod_status === 1 ? '已审核' : '待审核' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column prop="vod_score" label="评分" width="70"></el-table-column>
+            <el-table-column prop="vod_hits" label="人气" width="90"></el-table-column>
+            <el-table-column label="添加时间" width="160">
+              <template #default="s">{{ s.row.vod_time_add ? formatTime(s.row.vod_time_add) : '-' }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="s">
+                <el-button size="small" @click="openVodEdit(s.row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="deleteVod(s.row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div style="display:flex;justify-content:flex-end;margin-top:16px">
+            <el-pagination background layout="prev, pager, next" :total="vodTotal" :page-size="vodQuery.pagesize"
+              :current-page="vodQuery.page" @current-change="p => { vodQuery.page = p; loadVods(); }"></el-button>
+          </div>
+
+          <!-- 视频编辑 -->
+          <el-dialog v-model="vodDialog" :title="vodForm.vod_id ? '编辑视频 #' + vodForm.vod_id : '新增视频'" width="720px" top="5vh">
+            <el-form label-width="90px">
+              <el-row :gutter="12">
+                <el-col :span="12"><el-form-item label="片名" required><el-input v-model="vodForm.vod_name" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="副标题"><el-input v-model="vodForm.vod_sub" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="分类"><el-select v-model="vodForm.type_id" style="width:100%"><el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option></el-select></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="备注"><el-input v-model="vodForm.vod_remarks" placeholder="如: 完结/更新至12集" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="年份"><el-input v-model="vodForm.vod_year" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="地区"><el-input v-model="vodForm.vod_area" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="语言"><el-input v-model="vodForm.vod_lang" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="评分"><el-input-number v-model="vodForm.vod_score" :min="0" :max="10" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="导演"><el-input v-model="vodForm.vod_director" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="主演"><el-input v-model="vodForm.vod_actor" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="海报"><el-input v-model="vodForm.vod_pic" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="播放源"><el-input v-model="vodForm.vod_play_from" placeholder="线路标识, 多个用 $$$ 分隔, 如 m3u8$$$qq" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="播放地址"><el-input v-model="vodForm.vod_play_url" type="textarea" :rows="3" placeholder="第1集$地址1#第2集$地址2, 多线路用 $$$ 分隔" /></el-form-item></el-col>
+                <el-col :span="24"><el-form-item label="简介"><el-input v-model="vodForm.vod_content" type="textarea" :rows="4" /></el-form-item></el-col>
+              </el-row>
+            </el-form>
+            <template #footer>
+              <el-button @click="vodDialog = false">取消</el-button>
+              <el-button type="warning" :loading="vodSaving" @click="saveVod">保存</el-button>
+            </template>
+          </el-dialog>
+
+          <!-- 批量编辑视频 -->
+          <el-dialog v-model="batchUpdateDialog" title="批量编辑视频" width="560px">
+            <el-alert type="warning" :closable="false" style="margin-bottom:14px" title="按筛选条件批量修改视频字段, 请谨慎操作" />
+            <el-form label-width="110px">
+              <el-form-item label="筛选条件">
+                <div style="display:flex;gap:8px;align-items:center">
+                  <el-select v-model="batchUpdateForm.filter_type_id" placeholder="按分类筛选(全部)" clearable style="width:180px">
+                    <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option>
+                  </el-select>
+                  <el-select v-model="batchUpdateForm.filter_status" placeholder="按状态筛选(全部)" clearable style="width:160px">
+                    <el-option label="已审" :value="1"></el-option>
+                    <el-option label="待审" :value="2"></el-option>
+                  </el-select>
+                </div>
+                <div style="color:#909399;font-size:12px;margin-top:4px">不选 = 全部视频</div>
+              </el-form-item>
+              <el-form-item label="修改字段">
+                <div style="display:flex;flex-direction:column;gap:8px;width:100%">
+                  <el-select v-model="batchUpdateForm.update.type_id" placeholder="移动到分类(不改留空)" clearable style="width:100%">
+                    <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="String(t.type_id)"></el-option>
+                  </el-select>
+                  <el-select v-model="batchUpdateForm.update.status" placeholder="修改状态(不改留空)" clearable style="width:100%">
+                    <el-option label="已审" value="1"></el-option>
+                    <el-option label="待审" value="0"></el-option>
+                  </el-select>
+                  <el-input v-model="batchUpdateForm.update.year" placeholder="修改年份(不改留空)" clearable />
+                  <el-input v-model="batchUpdateForm.update.area" placeholder="修改地区(不改留空)" clearable />
+                  <el-input v-model="batchUpdateForm.update.lang" placeholder="修改语言(不改留空)" clearable />
+                </div>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="batchUpdateDialog = false">取消</el-button>
+              <el-button type="primary" :loading="batchUpdating" @click="doBatchUpdate">确认批量更新</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- 分类管理 -->
+        <template v-if="menu === 'types'">
+          <div class="page-title">分类管理</div>
+          <div class="toolbar">
+            <el-button type="warning" @click="openTypeEdit(null)">新增分类</el-button>
+            <el-button type="primary" @click="openBatchType">批量新增分类</el-button>
+            <el-button type="success" @click="openImportRemote">从资源站获取分类</el-button>
+          </div>
+          <el-table :data="typeTreeData" border stripe v-loading="typeLoading">
+            <el-table-column prop="type_id" label="ID" width="60"></el-table-column>
+            <el-table-column label="分类名称" min-width="160">
+              <template #default="s">
+                <span :style="s.row._isChild ? 'padding-left:22px;color:#606266' : 'font-weight:600'">
+                  {{ s.row._isChild ? '└ ' : '' }}{{ s.row.type_name }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="英文标识" width="130">
+              <template #default="s"><span style="color:#909399">{{ s.row.type_en || '-' }}</span></template>
+            </el-table-column>
+            <el-table-column label="父分类" width="100">
+              <template #default="s">
+                <el-tag v-if="s.row._isChild" size="small" type="info">{{ s.row.parent_name || '-' }}</el-tag>
+                <span v-else style="color:#909399">顶级</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="子分类" width="80" align="center">
+              <template #default="s">{{ s.row.child_count || 0 }}</template>
+            </el-table-column>
+            <el-table-column label="视频数" width="80" align="center">
+              <template #default="s">{{ s.row.vod_count || 0 }}</template>
+            </el-table-column>
+            <el-table-column prop="type_sort" label="排序" width="70"></el-table-column>
+            <el-table-column prop="type_status" label="状态" width="80">
+              <template #default="s"><el-tag :type="s.row.type_status === 1 ? 'success' : 'info'" size="small">{{ s.row.type_status === 1 ? '启用' : '禁用' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="s">
+                <el-button size="small" @click="openTypeEdit(s.row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="deleteType(s.row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <!-- 单条分类编辑 -->
+          <el-dialog v-model="typeDialog" :title="typeForm.type_id ? '编辑分类' : '新增分类'" width="480px">
+            <el-form label-width="90px">
+              <el-form-item label="分类名称" required><el-input v-model="typeForm.type_name" placeholder="如: 动作片" @blur="autoPinyin" /></el-form-item>
+              <el-form-item label="英文标识">
+                <el-input v-model="typeForm.type_en" placeholder="留空自动按拼音生成">
+                  <template #append><el-button @click="autoPinyin">拼音</el-button></template>
+                </el-input>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">输入分类名后点击「拼音」自动生成, 如「动作片」→ dongzuopian; 留空保存时也会自动生成。</div>
+              </el-form-item>
+              <el-form-item label="父分类">
+                <select v-model.number="typeForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:14px;background:#fff">
+                  <option :value="0">顶级分类</option>
+                  <option v-for="t in parentTypes" :key="t.type_id" :value="t.type_id">{{ t.type_name }}</option>
+                </select>
+                <div style="color:#909399;font-size:12px;margin-top:4px">选择父分类后即为二级分类</div>
+              </el-form-item>
+              <el-form-item label="排序"><el-input-number v-model="typeForm.type_sort" :min="0" /></el-form-item>
+              <el-form-item label="状态">
+                <el-switch v-model="typeForm.type_status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="typeDialog = false">取消</el-button>
+              <el-button type="warning" @click="saveType">保存</el-button>
+            </template>
+          </el-dialog>
+
+          <!-- 批量新增分类 -->
+          <el-dialog v-model="batchDialog" title="批量新增分类" width="560px">
+            <el-form label-width="90px">
+              <el-form-item label="父分类">
+                <select v-model.number="batchForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:14px;background:#fff">
+                  <option :value="0">顶级分类</option>
+                  <option v-for="t in parentTypes" :key="t.type_id" :value="t.type_id">{{ t.type_name }}</option>
+                </select>
+                <div style="color:#909399;font-size:12px;margin-top:4px">选择父分类后, 以下名称将批量创建为该父分类下的二级分类</div>
+              </el-form-item>
+              <el-form-item label="起始排序"><el-input-number v-model="batchForm.type_sort" :min="0" /></el-form-item>
+              <el-form-item label="状态">
+                <el-switch v-model="batchForm.type_status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+                <div style="color:#909399;font-size:12px;margin-top:4px">每个分类在所属父级下自动连续编号(0 表示从已有最大值后开始)</div>
+              </el-form-item>
+              <el-form-item label="分类名称" required>
+                <el-input v-model="batchForm.names" type="textarea" :rows="8"
+                  placeholder="每行一个分类名称, 如:&#10;动作片&#10;爱情片&#10;科幻片&#10;恐怖片" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">每行一个分类, 英文标识自动按拼音生成; 也可用「名称,english」指定英文标识。</div>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="batchDialog = false">取消</el-button>
+              <el-button type="primary" :loading="batchSaving" @click="saveBatchTypes">批量创建</el-button>
+            </template>
+          </el-dialog>
+
+          <!-- 从资源站获取分类 -->
+          <el-dialog v-model="importRemoteDialog" title="从资源站获取分类" width="560px">
+            <el-form label-width="100px">
+              <el-form-item label="资源站地址" required>
+                <el-input v-model="importRemoteForm.collect_url" placeholder="https://api.xxx.com/api.php/provide/vod/ 或 .../from/ffm3u8/at/xml/" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">苹果CMS10 标准资源库接口, 系统自动拼接分页参数抓取远程分类名</div>
+              </el-form-item>
+              <el-form-item label="数据类型">
+                <el-radio-group v-model="importRemoteForm.collect_type">
+                  <el-radio :value="1">XML</el-radio>
+                  <el-radio :value="2">JSON</el-radio>
+                  <el-radio :value="0">自动识别</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="importRemoteDialog = false">取消</el-button>
+              <el-button type="success" :loading="importRemoteLoading" @click="doImportRemote">获取并导入</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- 采集管理 -->
+        <template v-if="menu === 'collects'">
+          <div class="page-title">采集管理</div>
+          <!-- 采集规则 -->
+          <div class="toolbar">
+            <el-button type="warning" @click="openCollectEdit(null)">新增采集规则</el-button>
+          </div>
+          <el-table :data="collects" border stripe v-loading="collectLoading">
+            <el-table-column prop="collect_id" label="ID" width="60"></el-table-column>
+            <el-table-column prop="collect_name" label="规则名称" min-width="140"></el-table-column>
+            <el-table-column prop="collect_url" label="接口地址" min-width="260" show-overflow-tooltip></el-table-column>
+            <el-table-column label="类型" width="80">
+              <template #default="s"><el-tag :type="s.row.collect_type === 2 ? 'success' : 'primary'">{{ s.row.collect_type === 2 ? 'JSON' : 'XML' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="定时采集" width="120">
+              <template #default="s">
+                <el-tag v-if="s.row.collect_timer" size="small" type="warning">{{ s.row.collect_timer }}</el-tag>
+                <el-tag v-else-if="s.row.collect_interval" size="small" type="success">每{{ s.row.collect_interval }}小时</el-tag>
+                <span v-else style="color:#c0c4cc;font-size:12px">未设置</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="s"><el-tag :type="s.row._running ? 'warning' : 'info'" size="small">{{ s.row._running ? '采集中' : '空闲' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="操作" width="430" fixed="right">
+              <template #default="s">
+                <el-button size="small" type="success" plain @click="openBindDialog(s.row)">绑定分类</el-button>
+                <el-dropdown size="small" style="margin-right:12px" @command="(cmd) => startCollect(s.row, cmd)" :disabled="s.row._running">
+                  <el-button size="small" type="warning" :disabled="s.row._running">
+                    {{ s.row._running ? '采集中' : '开始采集 ↓' }}
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="today">采集今日(增量)</el-dropdown-item>
+                      <el-dropdown-item command="week">采集本周</el-dropdown-item>
+                      <el-dropdown-item command="all" divided>采集全部</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+                <el-button size="small" @click="openCollectEdit(s.row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="deleteCollect(s.row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <!-- 采集任务 -->
+          <div class="section-title" style="margin-top:30px;font-size:16px;font-weight:700">
+            采集任务
+            <el-button size="small" plain style="margin-left:auto" @click="clearTasks">清空已完成任务</el-button>
+          </div>
+          <div v-if="tasks.length === 0" style="color:#909399;padding:20px 0">暂无采集任务记录</div>
+          <div class="task-item" v-for="t in tasks" :key="t.id">
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+              <span style="font-weight:600">#{{ t.id }} {{ t.collect_name }}</span>
+              <el-tag size="small" type="info" effect="plain">{{ modeText(t.hours) }}</el-tag>
+              <el-tag :type="statusTag(t.status)" size="small">{{ statusText(t.status) }}</el-tag>
+              <span style="color:#909399;font-size:13px">进度: {{ t.current_page }}/{{ t.total_pages || '?' }} 页</span>
+              <span style="color:#909399;font-size:13px">成功: {{ t.success_count }} · 失败: {{ t.fail_count }}</span>
+              <span style="color:#909399;font-size:13px" v-if="t.total_count">接口总量: {{ t.total_count }}</span>
+              <div class="spacer" style="flex:1"></div>
+              <el-button size="small" type="danger" plain v-if="t.status === 'running'" @click="stopCollect(t.id)">停止</el-button>
+              <el-button size="small" type="success" plain v-if="t.status === 'stopped' || t.status === 'failed'" @click="resumeTask(t.id)">继续采集</el-button>
+            </div>
+            <el-progress v-if="t.status === 'running'" :percentage="taskProgress(t)" style="margin-top:10px"></el-progress>
+            <div v-if="t.error_msg" style="color:#f56c6c;font-size:12px;margin-top:6px">{{ t.error_msg }}</div>
+          </div>
+
+          <!-- 规则编辑 -->
+          <el-dialog v-model="collectDialog" :title="collectForm.collect_id ? '编辑采集规则' : '新增采集规则'" width="600px">
+            <el-form label-width="100px">
+              <el-form-item label="规则名称" required><el-input v-model="collectForm.collect_name" /></el-form-item>
+              <el-form-item label="接口地址" required>
+                <el-input v-model="collectForm.collect_url" placeholder="https://域名/api.php/provide/vod/ 或 http://..."></el-input>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">
+                  资源库标准接口, 系统自动拼接 <code>?ac=videolist&amp;pg=页码</code> 分页采集。兼容 XML / JSON 格式。
+                </div>
+              </el-form-item>
+              <el-form-item label="数据类型">
+                <el-radio-group v-model="collectForm.collect_type">
+                  <el-radio :value="1">XML</el-radio>
+                  <el-radio :value="2">JSON</el-radio>
+                  <el-radio :value="0">自动识别</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="附加参数"><el-input v-model="collectForm.collect_param" placeholder="如 t=1&h=20 (可选, 自动带 & 连接)" /></el-form-item>
+              <el-form-item label="AppID"><el-input v-model="collectForm.collect_appid" /></el-form-item>
+              <el-form-item label="AppKey"><el-input v-model="collectForm.collect_appkey" /></el-form-item>
+              <el-form-item label="采集模式">
+                <el-radio-group v-model="collectForm.collect_opt">
+                  <el-radio :value="0">自动入库</el-radio>
+                  <el-radio :value="1">仅测试</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="去重过滤">
+                <el-switch v-model="collectForm.collect_filter" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="关闭" />
+                <div style="color:#909399;font-size:12px;margin-top:4px">启用后按「分类+片名+年份」去重, 已存在的只更新不重复入库(建议开启)</div>
+              </el-form-item>
+              <el-form-item label="播放源过滤">
+                <el-input v-model="collectForm.collect_filter_from" placeholder="逗号分隔, 如 ffm3u8; 填 * 表示全部" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=默认仅采集 m3u8 线路(推荐); 填 * 采集全部播放源; 或指定 flag 如 ffm3u8,m3u8</div>
+              </el-form-item>
+              <el-form-item label="年份过滤">
+                <el-input v-model="collectForm.collect_filter_year" placeholder="逗号分隔或范围, 如 2023,2024 或 2020-2024" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=全部年份</div>
+              </el-form-item>
+              <el-form-item label="语言过滤">
+                <el-input v-model="collectForm.collect_filter_lang" placeholder="逗号分隔, 如 国语,英语" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=全部语言; 填写后仅采集匹配语言</div>
+              </el-form-item>
+              <el-form-item label="地区过滤">
+                <el-input v-model="collectForm.collect_filter_area" placeholder="逗号分隔, 如 大陆,香港" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=全部地区</div>
+              </el-form-item>
+              <el-form-item label="演员过滤">
+                <el-input v-model="collectForm.collect_filter_actor" placeholder="逗号分隔, 演员名含词则丢弃, 如 张三,李四" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=不过滤演员</div>
+              </el-form-item>
+              <el-divider content-position="left"><span style="font-size:13px;color:#909399">定时采集</span></el-divider>
+              <el-form-item label="定时时间">
+                <el-input v-model="collectForm.collect_timer" placeholder="每天固定时间, 如 02:00 或 02:00,14:00" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=不定时; 填 HH:MM 每天到点自动采集, 多个时间点用逗号分隔</div>
+              </el-form-item>
+              <el-form-item label="间隔采集">
+                <el-input-number v-model="collectForm.collect_interval" :min="0" :max="720" />
+                <span style="color:#909399;font-size:12px;margin-left:8px">小时, 0=不启用</span>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px;width:100%">每隔 N 小时自动采集一次(与定时时间二选一, 定时时间优先)</div>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="collectDialog = false">取消</el-button>
+              <el-button type="warning" @click="saveCollect">保存</el-button>
+            </template>
+          </el-dialog>
+
+          <!-- 绑定分类(苹果CMS模式) -->
+          <el-dialog v-model="bindDialog" :title="'绑定分类 - ' + bindRule.collect_name" width="680px">
+            <el-alert type="info" :closable="false" style="margin-bottom:12px">
+              <template #title>
+                资源站: <b>{{ bindRule.collect_url }}</b>（采集标识 cjflag = md5(地址)，绑定全局共享、跨规则通用）
+              </template>
+            </el-alert>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+              <el-button type="success" plain :loading="remoteTypesLoading" @click="fetchRemoteTypes">
+                {{ remoteTypes.length ? '重新获取远程分类' : '① 获取远程分类' }}
+              </el-button>
+              <template v-if="remoteTypes.length">
+                <el-button size="small" type="primary" plain @click="smartBind">智能绑定</el-button>
+                <el-button size="small" @click="bindAllSame">全部绑定到</el-button>
+                <el-select v-model="bindAllType" size="small" style="width:160px" placeholder="选择本地分类">
+                  <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option>
+                </el-select>
+                <el-button size="small" type="danger" plain @click="clearAllBind">全部不采集</el-button>
+              </template>
+            </div>
+
+            <div v-if="!remoteTypes.length && !remoteTypesLoading" style="color:#909399;font-size:13px;line-height:1.8;background:#f5f7fa;padding:12px;border-radius:6px">
+              请先点击「获取远程分类」读取资源站分类列表，然后为每个远程分类选择对应的本地分类。<br>
+              未选择本地分类的远程分类不会被采集。
+            </div>
+            <div v-if="remoteTypesLoading" style="color:#909399;font-size:12px;padding:10px 0">正在抓取远程分类...</div>
+
+            <!-- 配对表格: 远程分类 -> 本地分类 -->
+            <div v-if="remoteTypes.length" style="border:1px solid #ebeef5;border-radius:6px;max-height:360px;overflow-y:auto">
+              <div v-for="(rt, idx) in remoteTypes" :key="rt.type_id || rt.type_name"
+                :style="'display:flex;align-items:center;gap:10px;padding:7px 12px;' + (idx % 2 ? 'background:#fafafa;' : '')">
+                <span style="width:16px;text-align:center;color:#c0c4cc;font-size:12px">{{ idx + 1 }}</span>
+                <span style="flex:1;font-size:13px;color:#303133">{{ rt.type_name }}</span>
+                <span style="color:#c0c4cc;font-size:12px">ID:{{ rt.type_id }}</span>
+                <span style="color:#c0c4cc;font-size:12px">→</span>
+                <el-select :model-value="typeBind[rt.type_id]" size="small" style="width:200px" placeholder="不采集" clearable
+                  @change="(val) => setBind(rt, val)">
+                  <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option>
+                </el-select>
+                <el-tag v-if="typeBind[rt.type_id]" size="small" type="success">已绑定</el-tag>
+                <el-tag v-else size="small" type="info">不采集</el-tag>
+              </div>
+            </div>
+            <div v-if="remoteTypes.length" style="color:#909399;font-size:12px;margin-top:8px">
+              已绑定 <span style="color:#67c23a;font-weight:700">{{ boundCount }}</span> / {{ remoteTypes.length }} 个远程分类
+            </div>
+            <template #footer>
+              <el-button @click="bindDialog = false">关闭</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- 播放器管理 -->
+        <template v-if="menu === 'players'">
+          <div class="page-title">播放器管理</div>
+          <div class="toolbar">
+            <el-button type="warning" @click="openPlayerEdit(null)">新增播放器</el-button>
+            <span style="color:#909399;font-size:13px">通过标识(flag)关联视频播放线路, 如 m3u8 / qq / qiyi</span>
+          </div>
+          <el-table :data="players" border stripe v-loading="playerLoading">
+            <el-table-column prop="player_id" label="ID" width="60"></el-table-column>
+            <el-table-column prop="player_name" label="播放器名称" min-width="140"></el-table-column>
+            <el-table-column prop="player_en" label="英文标识" width="120"></el-table-column>
+            <el-table-column prop="player_flag" label="flag" width="120">
+              <template #default="s"><el-tag size="small" type="primary">{{ s.row.player_flag }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="类型" width="110">
+              <template #default="s"><el-tag :type="s.row.player_type === 1 ? 'warning' : 'info'" size="small">{{ s.row.player_type === 1 ? '需解析' : '通用' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column prop="player_sort" label="排序" width="70"></el-table-column>
+            <el-table-column label="状态" width="80">
+              <template #default="s"><el-tag :type="s.row.player_status === 1 ? 'success' : 'info'" size="small">{{ s.row.player_status === 1 ? '启用' : '禁用' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="s">
+                <el-button size="small" @click="openPlayerEdit(s.row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="deletePlayer(s.row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <el-dialog v-model="playerDialog" :title="playerForm.player_id ? '编辑播放器' : '新增播放器'" width="520px">
+            <el-form label-width="100px">
+              <el-form-item label="播放器名称" required><el-input v-model="playerForm.player_name" placeholder="如: 超快M3U8" /></el-form-item>
+              <el-form-item label="英文标识"><el-input v-model="playerForm.player_en" placeholder="可选" /></el-form-item>
+              <el-form-item label="flag标识" required>
+                <el-input v-model="playerForm.player_flag" placeholder="如 m3u8 / qq / qiyi" />
+                <div style="color:#909399;font-size:12px;margin-top:4px">与视频「播放源」字段中的线路标识对应, 用于前台显示线路名称</div>
+              </el-form-item>
+              <el-form-item label="类型">
+                <el-radio-group v-model="playerForm.player_type">
+                  <el-radio :value="0">通用</el-radio>
+                  <el-radio :value="1">需解析</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="排序"><el-input-number v-model="playerForm.player_sort" :min="0" /></el-form-item>
+              <el-form-item label="状态">
+                <el-switch v-model="playerForm.player_status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+              </el-form-item>
+              <el-form-item label="说明"><el-input v-model="playerForm.player_info" placeholder="可选备注" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="playerDialog = false">取消</el-button>
+              <el-button type="warning" @click="savePlayer">保存</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- 系统设置 -->
+        <template v-if="menu === 'settings'">
+          <div class="page-title">系统设置</div>
+          <el-card style="max-width:720px;margin-bottom:20px">
+            <template #header><span style="font-weight:600">站点设置</span></template>
+            <el-form label-width="130px">
+              <el-form-item label="站点名称"><el-input v-model="settings.site_name" /></el-form-item>
+              <el-form-item label="站点关键字"><el-input v-model="settings.site_keywords" /></el-form-item>
+              <el-form-item label="站点描述"><el-input v-model="settings.site_desc" type="textarea" :rows="2" /></el-form-item>
+              <el-form-item label="自动采集间隔(分)">
+                <el-input-number v-model="collectInterval" :min="0"></el-input-number>
+                <div style="color:#909399;font-size:12px">0 表示关闭自动采集; 填 30 表示每 30 分钟自动采集全部规则(同一时间只允许一个任务运行)</div>
+              </el-form-item>
+              <el-form-item label="自动采集模式" v-if="collectInterval > 0">
+                <el-radio-group v-model="settings.collect_interval_mode">
+                  <el-radio value="today">采集今日(增量, 推荐)</el-radio>
+                  <el-radio value="week">采集本周</el-radio>
+                  <el-radio value="all">采集全部</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+          </el-card>
+
+          <el-card style="max-width:720px">
+            <template #header><span style="font-weight:600">播放器设置</span></template>
+            <el-form label-width="130px">
+              <el-form-item label="解析接口地址">
+                <el-input v-model="settings.player_jx_url" placeholder="如 https://jx.xmflv.com/?url=" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">
+                  m3u8 等流媒体在浏览器不支持 HLS 时的兜底解析接口。地址需以播放地址为参数拼接, 结尾保留 <code>?url=</code>(系统会自动拼接编码后的视频地址)。
+                </div>
+              </el-form-item>
+              <el-form-item label="启用解析接口">
+                <el-switch v-model="settings.player_jx_enable" :active-value="'1'" :inactive-value="'0'" active-text="启用" inactive-text="禁用" />
+                <div style="color:#909399;font-size:12px;margin-top:4px">关闭后, 无法原生播放的地址将直接提示, 不再跳转第三方解析</div>
+              </el-form-item>
+              <el-form-item label="默认自动连播">
+                <el-switch v-model="settings.player_autonext" :active-value="'1'" :inactive-value="'0'" active-text="开启" inactive-text="关闭" />
+                <div style="color:#909399;font-size:12px;margin-top:4px">控制播放页「自动连播」开关的默认状态</div>
+              </el-form-item>
+              <el-form-item label="预加载策略">
+                <el-radio-group v-model="settings.player_preload">
+                  <el-radio value="auto">自动(auto)</el-radio>
+                  <el-radio value="metadata">仅元数据(metadata)</el-radio>
+                  <el-radio value="none">不预加载(none)</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item>
+                <el-button type="warning" :loading="settingSaving" @click="saveSettings">保存设置</el-button>
+              </el-form-item>
+            </el-form>
+          </el-card>
+        </template>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed, watch } = Vue;
+const picHolder = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80"><rect width="100%" height="100%" fill="%23eee"></el-dialog></svg>';
+
+createApp({
+  setup() {
+    const token = ref(localStorage.getItem('iycms_token') || '');
+    const adminName = ref(localStorage.getItem('iycms_name') || '');
+    const menu = ref('dashboard');
+    // 菜单分组(苹果CMS式: 顶部模块分组 + 左侧二级菜单)
+    const menuGroups = [
+      { name: '数据管理', items: [
+        { key: 'dashboard', label: '仪表盘', icon: '📊' },
+        { key: 'vods', label: '视频管理', icon: '🎬' },
+        { key: 'types', label: '分类管理', icon: '📂' },
+      ]},
+      { name: '资源采集', items: [
+        { key: 'collects', label: '采集管理', icon: '📥' },
+        { key: 'players', label: '播放器管理', icon: '▶️' },
+      ]},
+      { name: '系统', items: [
+        { key: 'settings', label: '系统设置', icon: '⚙️' },
+      ]},
+    ];
+    const switchMenu = (key) => { menu.value = key; };
+    const currentMenuName = computed(() => {
+      for (const g of menuGroups) {
+        for (const it of g.items) if (it.key === menu.value) return it.label;
+      }
+      return '';
+    });
+
+    const http = async (path, options = {}) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token.value) headers['Authorization'] = 'Bearer ' + token.value;
+      const r = await fetch('/api/admin' + path, { ...options, headers });
+      const j = await r.json();
+      if (j.code === 401) { logout(); }
+      return j;
+    };
+    const elMsg = (msg, type = 'success') => ElementPlus.ElMessage({ message: msg, type });
+
+    // ---- 登录 ----
+    const loginForm = ref({ username: 'admin', password: '' });
+    const loginLoading = ref(false);
+    const loginError = ref('');
+    const doLogin = async () => {
+      loginError.value = '';
+      if (!loginForm.value.username || !loginForm.value.password) { loginError.value = '请输入用户名和密码'; return; }
+      loginLoading.value = true;
+      try {
+        const r = await http('/login', { method: 'POST', body: JSON.stringify(loginForm.value) });
+        if (r.code === 0) {
+          token.value = r.data.token;
+          adminName.value = r.data.name;
+          localStorage.setItem('iycms_token', r.data.token);
+          localStorage.setItem('iycms_name', r.data.name);
+          loadDashboard();
+        } else { loginError.value = r.msg || '登录失败'; }
+      } catch (e) { loginError.value = '网络错误, 无法连接服务器'; }
+      loginLoading.value = false;
+    };
+    const logout = () => {
+      token.value = ''; adminName.value = '';
+      localStorage.removeItem('iycms_token'); localStorage.removeItem('iycms_name');
+    };
+
+    // ---- 仪表盘 ----
+    const stats = ref({});
+    const loadDashboard = async () => {
+      const r = await http('/dashboard');
+      if (r.code === 0) stats.value = r.data;
+    };
+    watch(menu, m => {
+      if (m === 'dashboard') loadDashboard();
+      if (m === 'vods') { loadVods(); }
+      if (m === 'types') loadTypes();
+      if (m === 'collects') { loadCollects(); loadTasks(); }
+      if (m === 'players') loadPlayers();
+      if (m === 'settings') loadSettings();
+    });
+
+    // ---- 视频 ----
+    const vodQuery = ref({ type_id: 0, keyword: '', status: 0, page: 1, pagesize: 15 });
+    const vods = ref([]); const vodTotal = ref(0); const vodLoading = ref(false);
+    const allTypes = ref([]);
+    const loadTypes = async () => {
+      typeLoading.value = true;
+      const r = await http('/types?mid=1');
+      if (r.code === 0) allTypes.value = r.data || [];
+      const r2 = await http('/types');
+      if (r2.code === 0) {
+        types.value = r2.data || [];
+        // 直接在加载时计算顶级分类列表,避免 computed 对 proxy 数组的潜在问题
+        parentTypes.value = types.value.filter(t => (t.level || 1) === 1);
+      }
+      typeLoading.value = false;
+    };
+    const loadVods = async () => {
+      vodLoading.value = true;
+      const q = new URLSearchParams();
+      if (vodQuery.value.type_id) q.set('type_id', vodQuery.value.type_id);
+      if (vodQuery.value.keyword) q.set('keyword', vodQuery.value.keyword);
+      if (vodQuery.value.status) q.set('status', vodQuery.value.status);
+      q.set('page', vodQuery.value.page); q.set('pagesize', vodQuery.value.pagesize);
+      const r = await http('/vods?' + q.toString());
+      vodLoading.value = false;
+      if (r.code === 0) { vods.value = r.data.list || []; vodTotal.value = r.data.total || 0; }
+    };
+    const vodDialog = ref(false); const vodSaving = ref(false);
+    const emptyVod = () => ({ vod_id: 0, type_id: 0, vod_name: '', vod_sub: '', vod_remarks: '', vod_year: '', vod_area: '', vod_lang: '', vod_score: 0, vod_director: '', vod_actor: '', vod_pic: '', vod_play_from: '', vod_play_url: '', vod_content: '', vod_status: 1 });
+    const vodForm = ref(emptyVod());
+    const openVodEdit = (row) => {
+      vodForm.value = row ? { ...row } : emptyVod();
+      if (!vodForm.value.type_id && allTypes.value.length) vodForm.value.type_id = allTypes.value[0].type_id;
+      vodDialog.value = true;
+    };
+    const saveVod = async () => {
+      if (!vodForm.value.vod_name) { elMsg('片名不能为空', 'warning'); return; }
+      vodSaving.value = true;
+      const r = await http('/vod', { method: 'POST', body: JSON.stringify(vodForm.value) });
+      vodSaving.value = false;
+      if (r.code === 0) { elMsg('保存成功'); vodDialog.value = false; loadVods(); }
+      else elMsg(r.msg, 'error');
+    };
+    const deleteVod = async (row) => {
+      await ElementPlus.ElMessageBox.confirm(`确认删除《${row.vod_name}》?`, '提示', { type: 'warning' });
+      const r = await http('/vod/' + row.vod_id, { method: 'DELETE' });
+      if (r.code === 0) { elMsg('删除成功'); loadVods(); }
+      else elMsg(r.msg, 'error');
+    };
+    // 按分类批量删除
+    const clearVodsByType = async () => {
+      const typeID = vodQuery.value.type_id;
+      if (!typeID) { elMsg('请先在分类筛选中选择要删除的分类', 'warning'); return; }
+      const tname = typeMap.value[typeID] || ('#' + typeID);
+      await ElementPlus.ElMessageBox.confirm(
+        `确认删除分类「${tname}」下的全部视频数据? 此操作不可恢复!`, '危险操作', { type: 'error', confirmButtonText: '确认删除' });
+      const status = vodQuery.value.status;
+      const q = new URLSearchParams({ type_id: typeID });
+      if (status) q.set('status', status);
+      const r = await http('/vods/by-type?' + q.toString(), { method: 'DELETE' });
+      if (r.code === 0) { elMsg(r.msg); loadVods(); }
+      else elMsg(r.msg, 'error');
+    };
+    // 清空全部数据
+    const clearAllVods = async () => {
+      await ElementPlus.ElMessageBox.confirm(
+        '确认清空【全部】视频数据? 此操作将删除所有视频且不可恢复!', '危险操作', { type: 'error', confirmButtonText: '确认清空' });
+      const r = await http('/vods/clear', { method: 'DELETE' });
+      if (r.code === 0) { elMsg(r.msg); loadVods(); }
+      else elMsg(r.msg, 'error');
+    };
+    // ---- 批量编辑视频 ----
+    const batchUpdateDialog = ref(false); const batchUpdating = ref(false);
+    const batchUpdateForm = ref({ filter_type_id: null, filter_status: null, update: { type_id: '', status: '', year: '', area: '', lang: '' } });
+    const openBatchUpdate = () => {
+      batchUpdateForm.value = { filter_type_id: null, filter_status: null, update: { type_id: '', status: '', year: '', area: '', lang: '' } };
+      batchUpdateDialog.value = true;
+    };
+    const doBatchUpdate = async () => {
+      const upd = batchUpdateForm.value.update || {};
+      // 去掉空值
+      const cleanUpdate = {};
+      Object.keys(upd).forEach(k => { if (upd[k] !== '' && upd[k] !== null && upd[k] !== undefined) cleanUpdate[k] = upd[k]; });
+      if (!Object.keys(cleanUpdate).length) { elMsg('请至少填写一个要修改的字段', 'warning'); return; }
+      await ElementPlus.ElMessageBox.confirm('确认批量更新符合条件的视频?', '提示', { type: 'warning' });
+      batchUpdating.value = true;
+      const r = await http('/vods/batch-update', { method: 'POST', body: JSON.stringify({
+        filter_type_id: batchUpdateForm.value.filter_type_id || 0,
+        filter_status: batchUpdateForm.value.filter_status || 0,
+        update: cleanUpdate,
+      }) });
+      batchUpdating.value = false;
+      if (r.code === 0) { elMsg(r.msg); batchUpdateDialog.value = false; loadVods(); }
+      else elMsg(r.msg, 'error');
+    };
+    // 图表百分比(取最大值归一化)
+    const typeDistPercent = (count) => {
+      const list = stats.value.type_dist || [];
+      const max = Math.max(...list.map(d => d.count), 1);
+      return Math.max(4, Math.round(count / max * 100));
+    };
+    const trendPercent = (count) => {
+      const list = stats.value.trend || [];
+      const max = Math.max(...list.map(d => d.count), 1);
+      return Math.max(4, Math.round(count / max * 100));
+    };
+
+    // ---- 分类 ----
+    const types = ref([]); const typeLoading = ref(false);
+    // 顶级分类(供父分类下拉选择)——在 loadTypes 中直接计算赋值,避免 computed 对 proxy 数组的潜在问题
+    const parentTypes = ref([]);
+    // 树形分组数据:顶级分类在前,其子分类紧跟其后
+    const typeTreeData = computed(() => {
+      const arr = types.value || [];
+      const result = [];
+      const topList = arr.filter(t => (t.level || 1) === 1);
+      for (const top of topList) {
+        result.push(top);
+        const children = arr.filter(t => t.type_pid === top.type_id);
+        for (const c of children) result.push({ ...c, _isChild: true });
+      }
+      return result;
+    });
+    // 分类 ID -> 名称 映射, 供视频列表等展示分类名
+    const typeMap = computed(() => {
+      const m = {};
+      (types.value || []).forEach(t => { m[t.type_id] = t.type_name; });
+      return m;
+    });
+    const typeDialog = ref(false); const typeSaving = ref(false);
+    const emptyType = () => ({ type_id: 0, type_name: '', type_en: '', type_pid: 0, type_sort: 0, type_status: 1, type_mid: 1 });
+    const typeForm = ref(emptyType());
+    const openTypeEdit = (row) => { typeForm.value = row ? { ...row } : emptyType(); typeDialog.value = true; };
+    // 拼音自动生成
+    const autoPinyin = async () => {
+      const name = (typeForm.value.type_name || '').trim();
+      if (!name) { elMsg('请先输入分类名称', 'warning'); return; }
+      const r = await http('/types/pinyin?name=' + encodeURIComponent(name));
+      if (r.code === 0 && r.data && r.data.pinyin) { typeForm.value.type_en = r.data.pinyin; }
+      else elMsg(r.msg || '生成失败', 'error');
+    };
+    const saveType = async () => {
+      if (!typeForm.value.type_name) { elMsg('分类名称不能为空', 'warning'); return; }
+      typeSaving.value = true;
+      const r = await http('/type', { method: 'POST', body: JSON.stringify(typeForm.value) });
+      typeSaving.value = false;
+      if (r.code === 0) { elMsg('保存成功'); typeDialog.value = false; loadTypes(); }
+      else elMsg(r.msg, 'error');
+    };
+    const deleteType = async (row) => {
+      const c = await ElementPlus.ElMessageBox.confirm(`确认删除分类「${row.type_name}」?`, '提示', { type: 'warning' });
+      const r = await http('/type/' + row.type_id, { method: 'DELETE' });
+      if (r.code === 0) { elMsg('删除成功'); loadTypes(); }
+      else elMsg(r.msg, 'error');
+    };
+
+    // 时间戳(秒)格式化为 YYYY-MM-DD HH:mm
+    const formatTime = (sec) => {
+      if (!sec) return '-';
+      const d = new Date(Number(sec) * 1000);
+      const p = (n) => (n < 10 ? '0' + n : '' + n);
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    };
+
+    // ---- 批量新增分类 ----
+    const batchDialog = ref(false); const batchSaving = ref(false);
+    const batchForm = ref({ type_pid: 0, names: '', type_sort: 0, type_status: 1 });
+    const openBatchType = () => { batchForm.value = { type_pid: 0, names: '', type_sort: 0, type_status: 1 }; batchDialog.value = true; };
+    const saveBatchTypes = async () => {
+      const lines = (batchForm.value.names || '').split('\n').map(s => s.trim()).filter(s => s);
+      if (!lines.length) { elMsg('请至少填写一个分类名称', 'warning'); return; }
+      const items = lines.map(line => {
+        // 支持 "名称,english" 指定英文标识
+        const comma = line.indexOf(',');
+        let name = line, en = '';
+        if (comma > 0) { name = line.slice(0, comma).trim(); en = line.slice(comma + 1).trim(); }
+        return { type_name: name, type_en: en, type_pid: batchForm.value.type_pid || 0, type_sort: batchForm.value.type_sort, type_status: batchForm.value.type_status, type_mid: 1 };
+      });
+      batchSaving.value = true;
+      const r = await http('/types/batch', { method: 'POST', body: JSON.stringify(items) });
+      batchSaving.value = false;
+      if (r.code === 0) { elMsg(r.msg || '批量创建成功'); batchDialog.value = false; loadTypes(); }
+      else elMsg(r.msg, 'error');
+    };
+
+    // ---- 从资源站获取分类 ----
+    const importRemoteDialog = ref(false); const importRemoteLoading = ref(false);
+    const importRemoteForm = ref({ collect_url: '', collect_type: 0 });
+    const openImportRemote = () => { importRemoteForm.value = { collect_url: '', collect_type: 0 }; importRemoteDialog.value = true; };
+    const doImportRemote = async () => {
+      if (!importRemoteForm.value.collect_url) { elMsg('请填写资源站接口地址', 'warning'); return; }
+      importRemoteLoading.value = true;
+      const r = await http('/types/import-remote', { method: 'POST', body: JSON.stringify(importRemoteForm.value) });
+      importRemoteLoading.value = false;
+      if (r.code === 0) { elMsg(r.msg || '导入成功'); importRemoteDialog.value = false; loadTypes(); }
+      else elMsg(r.msg, 'error');
+    };
+
+    // ---- 采集 ----
+    const collects = ref([]); const collectLoading = ref(false);
+    const tasks = ref([]); const taskTimer = ref(null);
+    const loadCollects = async () => {
+      collectLoading.value = true;
+      const r = await http('/collects');
+      collectLoading.value = false;
+      if (r.code === 0) {
+        collects.value = (r.data || []).map(rc => ({ ...rc, _running: false }));
+        // 标记运行中的
+        tasks.value.forEach(t => {
+          if (t.status === 'running') {
+            const rc = collects.value.find(c => c.collect_id === t.collect_id);
+            if (rc) rc._running = true;
+          }
+        });
+      }
+    };
+    const loadTasks = async () => {
+      const r = await http('/tasks?limit=20');
+      if (r.code === 0) {
+        tasks.value = r.data || [];
+        collects.value.forEach(rc => {
+          rc._running = tasks.value.some(t => t.status === 'running' && t.collect_id === rc.collect_id);
+        });
+      }
+    };
+    const startTaskPolling = () => {
+      clearInterval(taskTimer.value);
+      taskTimer.value = setInterval(() => {
+        if (menu.value === 'collects') loadTasks();
+      }, 3000);
+    };
+    startTaskPolling();
+
+    const collectDialog = ref(false);
+    const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0 });
+    const collectForm = ref(emptyCollect());
+    const openCollectEdit = (row) => {
+      collectForm.value = row ? { ...row } : emptyCollect();
+      collectDialog.value = true;
+    };
+    const saveCollect = async () => {
+      if (!collectForm.value.collect_name || !collectForm.value.collect_url) { elMsg('名称和接口地址不能为空', 'warning'); return; }
+      const r = await http('/collect', { method: 'POST', body: JSON.stringify(collectForm.value) });
+      if (r.code === 0) { elMsg('保存成功'); collectDialog.value = false; loadCollects(); }
+      else elMsg(r.msg, 'error');
+    };
+    const deleteCollect = async (row) => {
+      await ElementPlus.ElMessageBox.confirm(`确认删除规则「${row.collect_name}」?`, '提示', { type: 'warning' });
+      const r = await http('/collect/' + row.collect_id, { method: 'DELETE' });
+      if (r.code === 0) { elMsg('删除成功'); loadCollects(); }
+      else elMsg(r.msg, 'error');
+    };
+
+    // ---- 分类绑定(苹果CMS模式: 全局绑定表, 远程分类ID -> 本地分类ID) ----
+    const bindDialog = ref(false);
+    const bindRule = ref({ collect_id: 0, collect_name: '', collect_url: '' });
+    const remoteTypes = ref([]);        // [{type_id, type_name}]
+    const remoteTypesLoading = ref(false);
+    const typeBind = ref({});           // key = 远程分类 type_id, value = 本地分类 type_id
+    const bindAllType = ref(null);
+    const boundCount = computed(() => remoteTypes.value.filter(rt => typeBind.value[rt.type_id]).length);
+
+    // 打开绑定弹窗: 先加载已有绑定
+    const openBindDialog = async (row) => {
+      bindRule.value = { collect_id: row.collect_id, collect_name: row.collect_name, collect_url: row.collect_url };
+      remoteTypes.value = [];
+      typeBind.value = {};
+      bindAllType.value = null;
+      bindDialog.value = true;
+      // 加载该接口已有的全局绑定
+      const r = await http('/collect/binds?collect_url=' + encodeURIComponent(row.collect_url));
+      if (r.code === 0 && r.data && r.data.length) {
+        const map = {};
+        r.data.forEach(b => { if (b.local_type_id > 0) map[b.remote_type_id] = b.local_type_id; });
+        typeBind.value = map;
+      }
+    };
+    // 获取远程分类(带 type_id)
+    const fetchRemoteTypes = async () => {
+      if (!bindRule.value.collect_url) { elMsg('请先填写接口地址', 'warning'); return; }
+      remoteTypesLoading.value = true;
+      try {
+        const body = { collect_url: bindRule.value.collect_url };
+        const r = await http('/collect/types/preview', { method: 'POST', body: JSON.stringify(body) });
+        if (r.code === 0) {
+          remoteTypes.value = r.data || [];
+          elMsg('获取到 ' + remoteTypes.value.length + ' 个远程分类');
+        } else elMsg(r.msg, 'error');
+      } finally { remoteTypesLoading.value = false; }
+    };
+    // 单个绑定: 选择本地分类后实时保存到后端
+    const setBind = async (rt, val) => {
+      const localID = val ? Number(val) : 0;
+      typeBind.value[rt.type_id] = localID;
+      const body = {
+        collect_url: bindRule.value.collect_url,
+        remote_type_id: Number(rt.type_id),
+        remote_name: rt.type_name,
+        local_type_id: localID,
+      };
+      const r = await http('/collect/bind', { method: 'POST', body: JSON.stringify(body) });
+      if (r.code !== 0) { elMsg(r.msg, 'error'); typeBind.value[rt.type_id] = localID ? 0 : localID; }
+    };
+    // 全部绑定到指定本地分类
+    const bindAllSame = async () => {
+      if (!bindAllType.value) { elMsg('请先选择要绑定到的本地分类', 'warning'); return; }
+      const tid = bindAllType.value;
+      for (const rt of remoteTypes.value) {
+        typeBind.value[rt.type_id] = tid;
+        await http('/collect/bind', { method: 'POST', body: JSON.stringify({
+          collect_url: bindRule.value.collect_url, remote_type_id: Number(rt.type_id), remote_name: rt.type_name, local_type_id: Number(tid),
+        }) });
+      }
+      elMsg('已全部绑定');
+    };
+    // 全部设为不采集
+    const clearAllBind = async () => {
+      for (const rt of remoteTypes.value) {
+        typeBind.value[rt.type_id] = 0;
+        await http('/collect/bind', { method: 'POST', body: JSON.stringify({
+          collect_url: bindRule.value.collect_url, remote_type_id: Number(rt.type_id), remote_name: rt.type_name, local_type_id: 0,
+        }) });
+      }
+      elMsg('已全部设为不采集');
+    };
+    // 智能绑定: 按远程分类名自动匹配同名本地分类, 匹配不上的跳过(留给手动)
+    const smartBind = async () => {
+      if (!remoteTypes.value.length) { elMsg('请先获取远程分类', 'warning'); return; }
+      if (!allTypes.value.length) { elMsg('本地分类为空', 'warning'); return; }
+      // 构建本地分类名 -> type_id 映射(忽略空白/大小写)
+      const localMap = {};
+      allTypes.value.forEach(t => {
+        if (t.type_name) localMap[String(t.type_name).trim().toLowerCase()] = t.type_id;
+      });
+      let matched = 0, skipped = 0;
+      for (const rt of remoteTypes.value) {
+        const key = String(rt.type_name || '').trim().toLowerCase();
+        if (localMap[key] !== undefined) {
+          // 同名匹配成功, 自动绑定
+          typeBind.value[rt.type_id] = localMap[key];
+          await http('/collect/bind', { method: 'POST', body: JSON.stringify({
+            collect_url: bindRule.value.collect_url, remote_type_id: Number(rt.type_id), remote_name: rt.type_name, local_type_id: Number(localMap[key]),
+          }) });
+          matched++;
+        } else {
+          skipped++;
+        }
+      }
+      if (matched) {
+        elMsg(`智能绑定完成: 匹配 ${matched} 个, 未匹配 ${skipped} 个(请手动绑定)`);
+      } else {
+        elMsg(`未找到同名本地分类, 请手动绑定`, 'warning');
+      }
+    };
+
+    const startCollect = async (row, mode) => {
+      // 苹果CMS模式: 检查该接口是否已绑定分类(全局绑定表)
+      const r0 = await http('/collect/binds?collect_url=' + encodeURIComponent(row.collect_url));
+      const bound = (r0.code === 0 && r0.data || []).filter(b => b.local_type_id > 0);
+      if (!bound.length) {
+        elMsg('该资源站尚未绑定分类, 请先点击「绑定分类」为远程分类选择本地分类', 'warning');
+        return;
+      }
+      const r = await http('/collect/' + row.collect_id + '/start?mode=' + (mode || 'all'), { method: 'POST' });
+      if (r.code === 0) { elMsg('采集任务已启动: #' + r.data.id); loadTasks(); }
+      else elMsg(r.msg, 'error');
+    };
+    const stopCollect = async (taskId) => {
+      const r = await http('/collect/' + taskId + '/stop', { method: 'POST' });
+      if (r.code === 0) { elMsg('已发送停止指令'); loadTasks(); }
+      else elMsg(r.msg, 'error');
+    };
+    // 清空已结束的采集任务记录
+    const clearTasks = async () => {
+      await ElementPlus.ElMessageBox.confirm('确认清空所有已结束的采集任务记录? 运行中的任务不受影响。', '提示', { type: 'warning' });
+      const r = await http('/tasks/clear', { method: 'POST' });
+      if (r.code === 0) { elMsg(r.msg || '已清理'); loadTasks(); loadCollects(); }
+      else elMsg(r.msg, 'error');
+    };
+    // 从中断处继续采集
+    const resumeTask = async (taskId) => {
+      const r = await http('/task/' + taskId + '/resume', { method: 'POST' });
+      if (r.code === 0) { elMsg(r.msg || '已继续采集'); loadTasks(); }
+      else elMsg(r.msg, 'error');
+    };
+    const modeText = (h) => ({ 24: '今日', 168: '本周' })[h] || '全部';
+    const viewTask = (id) => { loadTasks(); };
+    const statusText = (s) => ({ running: '采集中', finished: '已完成', stopped: '已停止', failed: '失败' })[s] || s;
+    const statusTag = (s) => ({ running: 'warning', finished: 'success', stopped: 'info', failed: 'danger' })[s] || 'info';
+    const taskProgress = (t) => {
+      const total = t.total_pages || t.total_count ? (t.total_pages || 1) : 1;
+      return Math.min(100, Math.round((t.current_page / total) * 100));
+    };
+
+    // ---- 播放器 ----
+    const players = ref([]); const playerLoading = ref(false);
+    const loadPlayers = async () => {
+      playerLoading.value = true;
+      const r = await http('/players');
+      playerLoading.value = false;
+      if (r.code === 0) players.value = r.data || [];
+    };
+    const playerDialog = ref(false);
+    const emptyPlayer = () => ({ player_id: 0, player_name: '', player_en: '', player_flag: '', player_type: 0, player_sort: 0, player_status: 1, player_info: '' });
+    const playerForm = ref(emptyPlayer());
+    const openPlayerEdit = (row) => { playerForm.value = row ? { ...row } : emptyPlayer(); playerDialog.value = true; };
+    const savePlayer = async () => {
+      if (!playerForm.value.player_name || !playerForm.value.player_flag) { elMsg('播放器名称和flag标识不能为空', 'warning'); return; }
+      const r = await http('/player', { method: 'POST', body: JSON.stringify(playerForm.value) });
+      if (r.code === 0) { elMsg('保存成功'); playerDialog.value = false; loadPlayers(); }
+      else elMsg(r.msg, 'error');
+    };
+    const deletePlayer = async (row) => {
+      await ElementPlus.ElMessageBox.confirm(`确认删除播放器「${row.player_name}」?`, '提示', { type: 'warning' });
+      const r = await http('/player/' + row.player_id, { method: 'DELETE' });
+      if (r.code === 0) { elMsg('删除成功'); loadPlayers(); }
+      else elMsg(r.msg, 'error');
+    };
+
+    // ---- 设置 ----
+    const settings = ref({});
+    const collectInterval = ref(0);
+    const settingSaving = ref(false);
+    const loadSettings = async () => {
+      const r = await http('/settings');
+      if (r.code === 0) {
+        const d = r.data || {};
+        // 播放器设置默认值(防止后端未初始化时字段缺失)
+        d.player_jx_url = d.player_jx_url ?? 'https://jx.xmflv.com/?url=';
+        d.player_jx_enable = d.player_jx_enable ?? '1';
+        d.player_autonext = d.player_autonext ?? '1';
+        d.player_preload = d.player_preload ?? 'auto';
+        settings.value = d;
+        collectInterval.value = parseInt(settings.value.collect_interval_minutes || '0') || 0;
+      }
+    };
+    const saveSettings = async () => {
+      settingSaving.value = true;
+      const body = { ...settings.value, collect_interval_minutes: String(collectInterval.value) };
+      const r = await http('/settings', { method: 'POST', body: JSON.stringify(body) });
+      settingSaving.value = false;
+      if (r.code === 0) elMsg('保存成功'); else elMsg(r.msg, 'error');
+    };
+
+    // 初始化
+    if (token.value) { loadDashboard(); loadTypes(); }
+
+    return {
+      token, adminName, menu, menuGroups, switchMenu, currentMenuName, doLogin, logout, loginForm, loginLoading,
+      stats, vods, vodTotal, vodLoading, vodQuery, loadVods, allTypes,
+      vodDialog, vodSaving, vodForm, openVodEdit, saveVod, deleteVod, clearVodsByType, clearAllVods, picHolder,
+      batchUpdateDialog, batchUpdating, batchUpdateForm, openBatchUpdate, doBatchUpdate, typeDistPercent, trendPercent,
+      types, typeTreeData, typeLoading, parentTypes, typeMap, formatTime, typeDialog, typeSaving, typeForm, openTypeEdit, autoPinyin, saveType, deleteType,
+      batchDialog, batchSaving, batchForm, openBatchType, saveBatchTypes,
+      importRemoteDialog, importRemoteLoading, importRemoteForm, openImportRemote, doImportRemote,
+      collects, collectLoading, collectDialog, collectForm, openCollectEdit, saveCollect, deleteCollect,
+      bindDialog, bindRule, openBindDialog, fetchRemoteTypes, setBind,
+      remoteTypes, remoteTypesLoading, typeBind, bindAllType, bindAllSame, clearAllBind, smartBind, boundCount,
+      startCollect, stopCollect, clearTasks, resumeTask, tasks, loadTasks, viewTask, statusText, statusTag, taskProgress, modeText,
+      players, playerLoading, playerDialog, playerForm, openPlayerEdit, savePlayer, deletePlayer, loadPlayers,
+      settings, collectInterval, settingSaving, loadSettings, saveSettings,
+    };
+  }
+}).use(ElementPlus).mount('#app');
+</script>
+</body>
+</html>
