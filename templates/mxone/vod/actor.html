@@ -1,0 +1,44 @@
+{{define "content"}}
+{{with .Data}}
+<div class="back-btn"><a href="/">← 返回首页</a></div>
+<div class="detail-card">
+  <div class="detail-poster"><img src="{{picUrl .Actor.ActorPic}}" alt="{{.Actor.ActorName}}"></div>
+  <div class="detail-info">
+    <h1>{{.Actor.ActorName}}{{if .Actor.ActorEn}}<span class="year">{{.Actor.ActorEn}}</span>{{end}}</h1>
+    <div class="detail-tags">
+      {{if or (eq .Actor.ActorSex 1) (eq .Actor.ActorSex 2)}}<span class="tag">{{if eq .Actor.ActorSex 1}}男{{else}}女{{end}}</span>{{end}}
+      {{if .Actor.ActorArea}}<span class="tag">{{.Actor.ActorArea}}</span>{{end}}
+      {{if .Actor.ActorStarsign}}<span class="tag">{{.Actor.ActorStarsign}}</span>{{end}}
+      {{if .Actor.ActorBlood}}<span class="tag hot">{{.Actor.ActorBlood}}型</span>{{end}}
+      {{if .Actor.ActorHits}}<span class="tag hot">{{.Actor.ActorHits}} 人气</span>{{end}}
+    </div>
+    <div class="detail-items">
+      {{if .Actor.ActorAlias}}<div class="detail-item"><span class="k">别名</span><span class="v">{{.Actor.ActorAlias}}</span></div>{{end}}
+      {{if .Actor.ActorBirthday}}<div class="detail-item"><span class="k">生日</span><span class="v">{{.Actor.ActorBirthday}}</span></div>{{end}}
+      {{if .Actor.ActorHeight}}<div class="detail-item"><span class="k">身高</span><span class="v">{{.Actor.ActorHeight}}</span></div>{{end}}
+      {{if .Actor.ActorWorks}}<div class="detail-item"><span class="k">代表作</span><span class="v">{{.Actor.ActorWorks}}</span></div>{{end}}
+    </div>
+    {{if or .Actor.ActorContent .Actor.ActorBlurb}}
+    <div class="detail-intro">{{plainText (or .Actor.ActorContent .Actor.ActorBlurb) 260}}</div>
+    {{end}}
+  </div>
+</div>
+<div class="section-title">参演作品</div>
+{{if .Vods}}
+<div class="vod-grid">
+  {{range .Vods}}
+  <div class="vod-card" onclick="window.location='/vod/{{.VodID}}.html'">
+    <div class="pic">
+      <img src="{{picUrl .VodPic}}" loading="lazy">
+      <span class="remarks">{{if .VodRemarks}}{{.VodRemarks}}{{else if .VodSerial}}{{.VodSerial}}集{{end}}</span>
+    </div>
+    <div class="name">{{.VodName}}</div>
+    <div class="sub">{{.VodYear}} · {{.VodArea}}</div>
+  </div>
+  {{end}}
+</div>
+{{else}}
+<div class="empty">暂无相关作品</div>
+{{end}}
+{{end}}
+{{end}}

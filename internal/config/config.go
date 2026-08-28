@@ -15,6 +15,10 @@ type Config struct {
 	Collect CollectConfig `yaml:"collect"`
 	Cache   CacheConfig   `yaml:"cache"`
 
+	// TemplateDir 前台主题模板目录(绝对或相对路径, 如 templates/mxone)。
+	// 为空时自动检测项目根下 templates/mxone 目录, 都不存在则使用编译内置模板(单文件模式)。
+	TemplateDir string `yaml:"template_dir"`
+
 	// UsedFile 标记是否加载了外部配置文件(仅用于启动日志)
 	UsedFile bool `yaml:"-"`
 }
@@ -28,7 +32,9 @@ type ServerConfig struct {
 	SiteLogo     string `yaml:"site_logo"`
 	SiteKeywords string `yaml:"site_keywords"`
 	SiteDesc     string `yaml:"site_desc"`
-	CacheType    string `yaml:"cache_type"` // file / memory
+	// CacheType 已废弃, 保留字段仅为旧 config.yaml 兼容解析, 实际使用 Cache.Type
+	CacheType    string `yaml:"cache_type"`
+	CORSOrigins  string `yaml:"cors_origins"` // CORS 允许的来源域名, 逗号分隔(如 "https://a.com,https://b.com")
 }
 
 type DBConfig struct {
@@ -66,7 +72,6 @@ func Default() *Config {
 			SiteName:     "苹果CMS Go版",
 			SiteKeywords: "电影,电视剧,动漫",
 			SiteDesc:     "基于 maccms 改造的 Go 视频站",
-			CacheType:    "memory",
 		},
 		DB: DBConfig{
 			Host:     "127.0.0.1",
@@ -86,7 +91,7 @@ func Default() *Config {
 			RetryCount:  2,
 			SyncPics:    false,
 		},
-		Cache: CacheConfig{Type: "memory"},
+		Cache: CacheConfig{}, // setDefaults 会填充默认值
 	}
 }
 
@@ -131,8 +136,12 @@ func (c *Config) setDefaults() {
 	if c.Server.SiteDesc == "" {
 		c.Server.SiteDesc = def.Server.SiteDesc
 	}
-	if c.Server.CacheType == "" {
-		c.Server.CacheType = def.Server.CacheType
+	// 兼容旧配置: 若 server.cache_type 有值但 cache.type 未设置, 则迁移
+	if c.Cache.Type == "" && c.Server.CacheType != "" {
+		c.Cache.Type = c.Server.CacheType
+	}
+	if c.Cache.Type == "" {
+		c.Cache.Type = "memory"
 	}
 	if c.DB.Host == "" {
 		c.DB.Host = def.DB.Host
@@ -172,9 +181,6 @@ func (c *Config) setDefaults() {
 	}
 	if c.Collect.RetryCount == 0 {
 		c.Collect.RetryCount = def.Collect.RetryCount
-	}
-	if c.Cache.Type == "" {
-		c.Cache.Type = def.Cache.Type
 	}
 }
 
@@ -232,5 +238,8 @@ func (c *Config) applyEnv() {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Collect.IntervalMs = n
 		}
+	}
+	if v := os.Getenv("IYCMS_TEMPLATE_DIR"); v != "" {
+		c.TemplateDir = v
 	}
 }

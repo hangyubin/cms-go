@@ -63,6 +63,48 @@ func (h *AdminHandler) Login(c *gin.Context) {
 	OK(c, gin.H{"token": token, "name": admin.AdminName})
 }
 
+// LoginConfig 登录页外观配置(公开接口, 登录前可访问: 背景预设 + 自定义主题色)
+func (h *AdminHandler) LoginConfig(c *gin.Context) {
+	settings, err := h.svc.GetSettings()
+	if err != nil {
+		OK(c, gin.H{"bg": "dark", "bg_img": "", "c1": "#ff711f", "c2": "#e50914"})
+		return
+	}
+	get := func(k, def string) string {
+		if v, ok := settings[k]; ok && v != "" {
+			return v
+		}
+		return def
+	}
+	OK(c, gin.H{
+		"bg":     get("login_bg", "dark"),
+		"bg_img": get("login_bg_img", ""),
+		"c1":     get("login_c1", "#ff711f"),
+		"c2":     get("login_c2", "#e50914"),
+	})
+}
+
+// ChangePassword 修改当前登录管理员密码
+func (h *AdminHandler) ChangePassword(c *gin.Context) {
+	var req struct {
+		OldPassword string `json:"old_password" binding:"required"`
+		NewPassword string `json:"new_password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "请输入原密码和新密码")
+		return
+	}
+	if len([]rune(req.NewPassword)) < 6 {
+		Fail(c, "新密码长度至少 6 位")
+		return
+	}
+	if err := h.svc.ChangePassword(c.GetInt("admin_id"), req.OldPassword, req.NewPassword); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "密码修改成功", nil)
+}
+
 // Dashboard 统计面板
 func (h *AdminHandler) Dashboard(c *gin.Context) {
 	db := h.svc.DB()
@@ -105,6 +147,64 @@ func (h *AdminHandler) Dashboard(c *gin.Context) {
 		"running_tasks": h.collectM.RunningCount(),
 		"type_dist":     typeDistList,
 		"trend":         trend,
+	})
+}
+
+// SystemInfo 系统信息
+func (h *AdminHandler) SystemInfo(c *gin.Context) {
+	var cpuPercent float64
+	var memUsed, memTotal uint64
+	var memPercent float64
+	var diskUsed, diskTotal uint64
+	var diskPercent float64
+	var cpuModel, osName, uptime string
+
+	// CPU 信息
+	if stats, err := model.GetCPUStats(); err == nil {
+		cpuPercent = stats.Percent
+		cpuModel = stats.Model
+	} else {
+		cpuPercent = 0
+		cpuModel = "N/A"
+	}
+
+	// 内存信息
+	if mem, err := model.GetMemStats(); err == nil {
+		memUsed = mem.Used
+		memTotal = mem.Total
+		memPercent = mem.Percent
+	} else {
+		memUsed = 0
+		memTotal = 1
+		memPercent = 0
+	}
+
+	// 硬盘信息
+	if disk, err := model.GetDiskStats(); err == nil {
+		diskUsed = disk.Used
+		diskTotal = disk.Total
+		diskPercent = disk.Percent
+	} else {
+		diskUsed = 0
+		diskTotal = 1
+		diskPercent = 0
+	}
+
+	// 操作系统和运行时间
+	osName = model.GetOSInfo()
+	uptime = model.GetUptime()
+
+	OK(c, gin.H{
+		"cpu_percent": cpuPercent,
+		"cpu_model":   cpuModel,
+		"mem_used":    memUsed,
+		"mem_total":   memTotal,
+		"mem_percent": memPercent,
+		"disk_used":   diskUsed,
+		"disk_total":  diskTotal,
+		"disk_percent": diskPercent,
+		"os_name":     osName,
+		"uptime":      uptime,
 	})
 }
 
@@ -159,7 +259,10 @@ func (h *AdminHandler) BatchSaveTypes(c *gin.Context) {
 }
 
 func (h *AdminHandler) DeleteType(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	if err := h.svc.DeleteType(id); err != nil {
 		Fail(c, err.Error())
 		return
@@ -174,6 +277,11 @@ func (h *AdminHandler) ListVods(c *gin.Context) {
 		TypeID:   intQuery(c, "type_id"),
 		Keyword:  c.Query("keyword"),
 		Status:   intQuery(c, "status"),
+		Sort:     c.Query("sort"),
+		Area:     c.Query("area"),
+		Year:     c.Query("year"),
+		Lang:     c.Query("lang"),
+		HasPlay:  intQuery(c, "has_play"),
 		Page:     intQuery(c, "page"),
 		PageSize: intQuery(c, "pagesize"),
 	}
@@ -185,8 +293,21 @@ func (h *AdminHandler) ListVods(c *gin.Context) {
 	PageResult(c, pd, list)
 }
 
+// VodFilterOptions 视频筛选选项(地区/年份/语言)
+func (h *AdminHandler) VodFilterOptions(c *gin.Context) {
+	data, err := h.svc.VodFilterOptions()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, data)
+}
+
 func (h *AdminHandler) GetVod(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	vod, err := h.svc.GetVod(id)
 	if err != nil {
 		Fail(c, err.Error())
@@ -213,7 +334,10 @@ func (h *AdminHandler) SaveVod(c *gin.Context) {
 }
 
 func (h *AdminHandler) DeleteVod(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	if err := h.svc.DeleteVod(id); err != nil {
 		Fail(c, err.Error())
 		return
@@ -223,8 +347,14 @@ func (h *AdminHandler) DeleteVod(c *gin.Context) {
 
 // DeleteVodsByType 按分类批量删除视频
 func (h *AdminHandler) DeleteVodsByType(c *gin.Context) {
-	typeID, _ := strconv.Atoi(c.Query("type_id"))
-	status, _ := strconv.Atoi(c.Query("status"))
+	typeID, ok1 := intQuerySafe(c, "type_id")
+	if !ok1 {
+		return
+	}
+	status, ok2 := intQuerySafe(c, "status")
+	if !ok2 {
+		return
+	}
 	n, err := h.svc.DeleteVodsByType(typeID, status)
 	if err != nil {
 		Fail(c, err.Error())
@@ -265,6 +395,25 @@ func (h *AdminHandler) BatchUpdateVods(c *gin.Context) {
 	OKMsg(c, fmt.Sprintf("已批量更新 %d 条视频", n), gin.H{"updated": n})
 }
 
+// BatchVods 按选中 ID 批量操作视频(删除/审核/待审/移动分类)
+func (h *AdminHandler) BatchVods(c *gin.Context) {
+	var req struct {
+		IDs    []int `json:"ids"`
+		Action string `json:"action"` // delete / audit / unaudit / move
+		TypeID int   `json:"type_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	n, err := h.svc.BatchVods(req.IDs, req.Action, req.TypeID)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已处理 %d 条视频", n), gin.H{"affected": n})
+}
+
 // ---------- 播放器 ----------
 
 func (h *AdminHandler) ListPlayers(c *gin.Context) {
@@ -290,7 +439,10 @@ func (h *AdminHandler) SavePlayer(c *gin.Context) {
 }
 
 func (h *AdminHandler) DeletePlayer(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	if err := h.svc.DeletePlayer(id); err != nil {
 		Fail(c, err.Error())
 		return
@@ -327,7 +479,10 @@ func (h *AdminHandler) SaveCollect(c *gin.Context) {
 }
 
 func (h *AdminHandler) DeleteCollect(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	if err := h.svc.DeleteCollect(id); err != nil {
 		Fail(c, err.Error())
 		return
@@ -338,7 +493,10 @@ func (h *AdminHandler) DeleteCollect(c *gin.Context) {
 // ---------- 采集任务 ----------
 
 func (h *AdminHandler) StartCollect(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	// mode: all=全部 today=今日 week=本周 (默认 all)
 	var hours int
 	switch c.Query("mode") {
@@ -352,26 +510,39 @@ func (h *AdminHandler) StartCollect(c *gin.Context) {
 		Fail(c, "无效的采集模式: "+c.Query("mode"))
 		return
 	}
-	task, err := h.collectM.Start(id, hours)
+	task, err := h.collectM.StartWithAction(id, hours, "manual")
 	if err != nil {
 		Fail(c, err.Error())
 		return
 	}
+	// 手动采集: 写启动日志(结果日志由任务结束时自动写入, 含分类/影片统计)
+	h.collectM.WriteLog(task.CollectID, task.CollectName, "manual", "running",
+		fmt.Sprintf("手动采集已启动, 模式: %s", collector.ModeLabel(hours)), nil)
 	OKMsg(c, "采集任务已启动", task)
 }
 
 func (h *AdminHandler) StopCollect(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	if err := h.collectM.Stop(id); err != nil {
 		Fail(c, err.Error())
 		return
+	}
+	// 写手动停止日志
+	if task, err := h.collectM.Progress(id); err == nil {
+		h.collectM.WriteLog(task.CollectID, task.CollectName, "manual", "stopped", "手动停止采集", nil)
 	}
 	OKMsg(c, "已停止", nil)
 }
 
 // RemoteTypes 获取规则的远程分类列表(供绑定分类)
 func (h *AdminHandler) RemoteTypes(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	types, err := h.collectM.FetchRemoteTypes(id)
 	if err != nil {
 		Fail(c, err.Error())
@@ -487,12 +658,18 @@ func (h *AdminHandler) ClearBinds(c *gin.Context) {
 
 // ResumeCollect 从中断处继续采集
 func (h *AdminHandler) ResumeCollect(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	task, err := h.collectM.Resume(id)
 	if err != nil {
 		Fail(c, err.Error())
 		return
 	}
+	// 续采: 写启动日志(结果日志由任务结束时自动写入)
+	h.collectM.WriteLog(task.CollectID, task.CollectName, "resume", "running",
+		fmt.Sprintf("从中断处继续采集, 起始页: %d", task.StartPage), nil)
 	OKMsg(c, "已从中断处继续", task)
 }
 
@@ -517,7 +694,10 @@ func (h *AdminHandler) ListTasks(c *gin.Context) {
 }
 
 func (h *AdminHandler) TaskProgress(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
 	task, err := h.collectM.Progress(id)
 	if err != nil {
 		Fail(c, err.Error())
@@ -556,4 +736,113 @@ func (h *AdminHandler) Me(c *gin.Context) {
 		"admin_id":   c.GetInt("admin_id"),
 		"admin_name": c.GetString("admin_name"),
 	})
+}
+
+// ---------- 演员管理 ----------
+
+func (h *AdminHandler) ListActors(c *gin.Context) {
+	q := service.ActorQuery{
+		Keyword:  c.Query("keyword"),
+		TypeID:   intQuery(c, "type_id"),
+		Status:   intQueryDefault(c, "status", -1),
+		Sex:      intQueryDefault(c, "sex", -1),
+		Sort:     c.Query("sort"),
+		Page:     intQuery(c, "page"),
+		PageSize: intQuery(c, "pagesize"),
+	}
+	pd, list, err := h.svc.ListActors(q)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	PageResult(c, pd, list)
+}
+
+func (h *AdminHandler) SaveActor(c *gin.Context) {
+	var a model.Actor
+	if err := c.ShouldBindJSON(&a); err != nil {
+		Fail(c, "参数错误: "+err.Error())
+		return
+	}
+	if err := h.svc.SaveActor(&a); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "保存成功", a)
+}
+
+func (h *AdminHandler) DeleteActor(c *gin.Context) {
+	id, ok := parseIntParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteActor(id); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "删除成功", nil)
+}
+
+// ---------- 采集日志 ----------
+
+func (h *AdminHandler) ListCollectLogs(c *gin.Context) {
+	collectID := intQuery(c, "collect_id")
+	status := c.Query("status")
+	action := c.Query("action")
+	page := intQuery(c, "page")
+	pageSize := intQuery(c, "pagesize")
+	pd, list, err := h.svc.ListCollectLogs(collectID, status, action, page, pageSize)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	PageResult(c, pd, list)
+}
+
+func (h *AdminHandler) ClearCollectLogs(c *gin.Context) {
+	var req struct {
+		KeepDays int `json:"keep_days"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	n, err := h.svc.ClearCollectLogs(req.KeepDays)
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已清理 %d 条日志", n), gin.H{"deleted": n})
+}
+
+// ---------- 数据库管理 ----------
+
+func (h *AdminHandler) ListTables(c *gin.Context) {
+	list, err := h.svc.ListTables()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OK(c, list)
+}
+
+func (h *AdminHandler) OptimizeTable(c *gin.Context) {
+	var req struct {
+		Table string `json:"table" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, "参数错误")
+		return
+	}
+	if err := h.svc.OptimizeTable(req.Table); err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, "优化完成", nil)
+}
+
+func (h *AdminHandler) OptimizeAllTables(c *gin.Context) {
+	n, err := h.svc.OptimizeAllTables()
+	if err != nil {
+		Fail(c, err.Error())
+		return
+	}
+	OKMsg(c, fmt.Sprintf("已优化 %d 个表", n), gin.H{"count": n})
 }

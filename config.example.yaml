@@ -8,6 +8,9 @@ server:
   site_keywords: "电影,电视剧,动漫"
   site_desc: "基于 maccms 改造的 Go 视频站"
 
+# 前台主题模板目录(第三方模板)。留空时自动检测 templates/mxone, 都不存在则用内置模板。
+# template_dir: "templates/mxone"
+
 db:
   host: "127.0.0.1"
   port: 3306

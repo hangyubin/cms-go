@@ -40,6 +40,7 @@ type Vod struct {
 	VodScore       int    `gorm:"column:vod_score" json:"vod_score"`
 	VodScoreAll    int    `gorm:"column:vod_score_all" json:"vod_score_all"`
 	VodScoreNum    int    `gorm:"column:vod_score_num" json:"vod_score_num"`
+	VodRecommend   int    `gorm:"column:vod_recommend;default:0;index" json:"vod_recommend"` // 推荐度 0-9
 	VodDoubanID    string `gorm:"column:vod_douban_id;size:30" json:"vod_douban_id"`
 	VodContent     string `gorm:"column:vod_content;type:mediumtext" json:"vod_content"`
 	VodPlayFrom    string `gorm:"column:vod_play_from;type:text" json:"vod_play_from"`

@@ -1,0 +1,48 @@
+{{define "content"}}
+{{with .Data}}
+{{$page := .Page}}{{$keyword := .Keyword}}
+<div class="module">
+  <div class="module-heading module-heading-search">
+    <div class="module-heading-search-result">搜索"<strong>{{.Keyword}}</strong>"，找到 <strong>{{.Total}}</strong> 部影片</div>
+  </div>
+  {{if .List}}
+  <div class="module-main module-page">
+    <div class="module-items module-card-items">
+      {{range .List}}
+      <div class="module-card-item module-item">
+        <a class="module-card-item-poster" href="/vod/{{.VodID}}.html">
+          <div class="module-item-cover">
+            <div class="module-item-note">{{if .VodRemarks}}{{.VodRemarks}}{{else if .VodSerial}}第{{.VodSerial}}集{{else}}已完结{{end}}</div>
+            <div class="module-item-pic"><img src="{{picUrl .VodPic}}" loading="lazy" alt="{{.VodName}}"></div>
+          </div>
+        </a>
+        <div class="module-card-item-info">
+          <div class="module-card-item-title"><a href="/vod/{{.VodID}}.html"><strong>{{.VodName}}</strong></a></div>
+          <div class="module-info-item"><div class="module-info-item-content">{{.VodYear}} <span class="slash">/</span> {{.VodArea}} <span class="slash">/</span> {{.VodClass}}</div></div>
+          <div class="module-info-item"><div class="module-info-item-content">{{plainText (or .VodBlurb .VodContent .VodActor) 60}}</div></div>
+        </div>
+        <div class="module-card-item-footer">
+          <a class="play-btn icon-btn" href="/vod/{{.VodID}}.html"><i class="iconfont icon-play"></i><span>播放</span></a>
+        </div>
+      </div>
+      {{end}}
+    </div>
+    {{if gt .PageCount 1}}
+    <div id="page">
+      <a class="page-link" href="/search.html?wd={{.Keyword}}">首页</a>
+      {{if gt .Page 1}}<a class="page-link page-previous" href="/search.html?wd={{.Keyword}}&page={{sub .Page 1}}">上一页</a>{{end}}
+      {{range .PageNums}}
+      {{if eq . $page}}<span class="page-link page-number page-current display">{{.}}</span>
+      {{else}}<a class="page-link page-number display" href="/search.html?wd={{$keyword}}&page={{.}}">{{.}}</a>{{end}}
+      {{end}}
+      {{if lt .Page .PageCount}}<a class="page-link page-next" href="/search.html?wd={{.Keyword}}&page={{add .Page 1}}">下一页</a>{{end}}
+      <a class="page-link page-next" href="/search.html?wd={{.Keyword}}&page={{.PageCount}}">尾页</a>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty">没有找到 "{{.Keyword}}" 相关影片</div>
+  {{end}}
+</div>
+{{end}}
+{{end}}

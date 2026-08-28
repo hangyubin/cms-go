@@ -2,9 +2,10 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,8 @@ type RunningTask struct {
 	Task    *model.CollectTask
 	Rule    *model.Collect
 	BindMap map[int]int // 全局分类绑定映射(远程分类ID -> 本地分类ID)
+	Action  string      // 触发方式: manual/timer_trigger/resume/retry(日志动作标识)
+	Skipped int         // 因未绑定本地分类而跳过的条目数(不入库)
 	Cancel  context.CancelFunc
 	ctx     context.Context
 }
@@ -55,10 +58,15 @@ func (m *Manager) recoverCrashed() {
 		})
 }
 
-// Start 启动一个采集任务
+// Start 启动一个采集任务(手动触发, 日志动作 manual)
 // hours 为采集范围: 0=全部 24=今日(最近一天更新) 168=本周(最近一周更新)
 func (m *Manager) Start(collectID, hours int) (*model.CollectTask, error) {
-	return m.startTask(collectID, hours, 1)
+	return m.startTask(collectID, hours, 1, "manual")
+}
+
+// StartWithAction 启动一个采集任务并指定触发方式(日志动作标识)
+func (m *Manager) StartWithAction(collectID, hours int, action string) (*model.CollectTask, error) {
+	return m.startTask(collectID, hours, 1, action)
 }
 
 // Resume 从中断处继续采集: 依据旧任务的进度创建新任务, 起始页 = 已完成页 + 1
@@ -77,16 +85,16 @@ func (m *Manager) Resume(taskID int) (*model.CollectTask, error) {
 	if old.TotalPages > 0 && startPage > old.TotalPages {
 		return nil, fmt.Errorf("任务#%d 已采集到末页, 无需继续", taskID)
 	}
-	task, err := m.startTask(old.CollectID, old.Hours, startPage)
+	task, err := m.startTask(old.CollectID, old.Hours, startPage, "resume")
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[采集] 任务#%d 由任务#%d 中断处继续(从第%d页)", task.ID, taskID, startPage)
+	slog.Info("采集任务中断处继续", "task_id", task.ID, "from_task", taskID, "start_page", startPage)
 	return task, nil
 }
 
 // startTask 创建并启动任务(Start/Resume 公共逻辑)
-func (m *Manager) startTask(collectID, hours, startPage int) (*model.CollectTask, error) {
+func (m *Manager) startTask(collectID, hours, startPage int, action string) (*model.CollectTask, error) {
 	if hours != 0 && hours != 24 && hours != 168 {
 		return nil, fmt.Errorf("无效的采集范围: %d (仅支持 0/24/168)", hours)
 	}
@@ -125,11 +133,21 @@ func (m *Manager) startTask(collectID, hours, startPage int) (*model.CollectTask
 		return nil, err
 	}
 
+	// 加载分类绑定(仅保留本地分类真实存在的有效绑定)。
+	// 与苹果CMS一致: 未绑定本地分类的数据不采集入库, 在入库环节逐条跳过(任务照常运行)。
+	bindMap := m.LoadBindMap(rule.CollectURL)
+	if len(bindMap) == 0 {
+		slog.Warn("采集规则无有效分类绑定, 数据将被全部跳过(不入库)", "rule", rule.CollectName)
+		m.WriteLog(task.CollectID, rule.CollectName, action, "running",
+			"提示: 该规则没有有效的分类绑定, 未绑定的数据将被跳过(不入库)", nil)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	rt := &RunningTask{
 		Task:    task,
 		Rule:    &rule,
-		BindMap: m.LoadBindMap(rule.CollectURL),
+		BindMap: bindMap,
+		Action:  action,
 		Cancel:  cancel,
 		ctx:     ctx,
 	}
@@ -137,13 +155,13 @@ func (m *Manager) startTask(collectID, hours, startPage int) (*model.CollectTask
 	m.tasks[task.ID] = rt
 	m.mu.Unlock()
 
-	log.Printf("[采集] 任务#%d 启动: %s (范围=%s 起始页=%d)", task.ID, rule.CollectName, modeName(hours), startPage)
+	slog.Info("采集任务启动", "task_id", task.ID, "rule", rule.CollectName, "mode", ModeLabel(hours), "start_page", startPage)
 	go m.runLoop(rt)
 	return task, nil
 }
 
-// modeName 采集范围名
-func modeName(hours int) string {
+// ModeLabel 采集范围名(供 collector/task 包共享)
+func ModeLabel(hours int) string {
 	switch hours {
 	case 24:
 		return "今日"
@@ -151,6 +169,152 @@ func modeName(hours int) string {
 		return "本周"
 	}
 	return "全部"
+}
+
+// WriteLog 写入采集日志(定时/手动/重试/续采共用)
+func (m *Manager) WriteLog(collectID int, ruleName, action, status, message string, detail interface{}) {
+	detailJSON := ""
+	if detail != nil {
+		if b, err := json.Marshal(detail); err == nil {
+			detailJSON = string(b)
+		}
+	}
+	log := &model.CollectLog{
+		CollectID: collectID,
+		RuleName:  ruleName,
+		Action:    action,
+		Status:    status,
+		Message:   message,
+		Detail:    detailJSON,
+		CreatedAt: time.Now().Unix(),
+	}
+	if err := m.db.Create(log).Error; err != nil {
+		slog.Error("写入采集日志失败", "err", err)
+	}
+}
+
+// WatchTask 监控采集任务直到结束(或记录被清理), 通过回调通知最终结果
+// 结果日志已由 runLoop 在任务结束时写入, 此处仅用于调度器的重试标记等
+func (m *Manager) WatchTask(taskID int, done func(status string)) {
+	for {
+		time.Sleep(5 * time.Second)
+		task, err := m.Progress(taskID)
+		if err != nil {
+			// 任务记录已被清理(完成自动删除), 视为成功
+			if done != nil {
+				done("success")
+			}
+			return
+		}
+		if task.Status == "running" {
+			continue // 仍在运行, 继续等待
+		}
+		if task.Status == "finished" {
+			if done != nil {
+				done("success")
+			}
+		} else {
+			if done != nil {
+				done("fail")
+			}
+		}
+		return
+	}
+}
+
+// writeTaskLog 任务结束时写结果日志(含分类统计与新增影片)
+func (m *Manager) writeTaskLog(rt *RunningTask) {
+	t := rt.Task
+	if t == nil || t.CollectID == 0 {
+		return
+	}
+	duration := time.Since(time.Unix(t.StartTime, 0)).Seconds()
+	stats, newNames, totalAdded, totalUpdated := m.collectStats(t)
+	// 完成页数: 正常完成=总页数; 被停止/失败=实际采集到的页数(CurrentPage)
+	donePages := t.TotalPages
+	if t.Status != "finished" {
+		donePages = t.CurrentPage
+	}
+	detail := map[string]interface{}{
+		"task_id":    t.ID,
+		"pages":      donePages,
+		"total":      t.TotalCount,
+		"success":    t.SuccessCount,
+		"fail":       t.FailCount,
+		"skipped":    rt.Skipped,
+		"duration":   duration,
+		"start_page": t.StartPage,
+		"added":      totalAdded,
+		"updated":    totalUpdated,
+		"types":      stats,
+		"new_names":  newNames,
+	}
+	switch t.Status {
+	case "finished":
+		m.WriteLog(t.CollectID, t.CollectName, rt.Action, "success",
+			fmt.Sprintf("采集完成: %d页, 新增%d部, 更新%d部, 跳过%d条, 失败%d条, 耗时%.1f秒",
+				t.TotalPages, totalAdded, totalUpdated, rt.Skipped, t.FailCount, duration), detail)
+	case "stopped":
+		m.WriteLog(t.CollectID, t.CollectName, rt.Action, "stopped",
+			fmt.Sprintf("采集被停止: 已完成%d页, 新增%d部, 更新%d部, 跳过%d条, 失败%d条, 耗时%.1f秒",
+				donePages, totalAdded, totalUpdated, rt.Skipped, t.FailCount, duration), detail)
+	default:
+		m.WriteLog(t.CollectID, t.CollectName, rt.Action, "fail",
+			fmt.Sprintf("采集%s: %s", t.Status, t.ErrorMsg), detail)
+	}
+}
+
+// typeStat 分类采集统计
+// (WatchTask 结束时按任务时间窗口从 vod 表反查, 供日志记录)
+type typeStat struct {
+	TypeID   int    `json:"type_id"`
+	TypeName string `json:"type_name"`
+	Added    int64  `json:"added"`
+	Updated  int64  `json:"updated"`
+}
+
+// collectStats 统计本次任务采集的分类分布与新增影片
+// 以任务起止时间为窗口: 新增=vod_time_add 在窗口内, 更新=vod_time 在窗口内且 vod_time_add 更早
+// 返回 (分类统计, 新增影片名示例, 新增总数, 更新总数)
+func (m *Manager) collectStats(task *model.CollectTask) ([]typeStat, []string, int64, int64) {
+	start := task.StartTime
+	end := task.EndTime
+	if end == 0 {
+		end = time.Now().Unix()
+	}
+	var rows []struct {
+		TypeID  int
+		Added   int64
+		Updated int64
+	}
+	m.db.Model(&model.Vod{}).
+		Select(`type_id,
+			SUM(CASE WHEN vod_time_add BETWEEN ? AND ? THEN 1 ELSE 0 END) AS added,
+			SUM(CASE WHEN vod_time_add < ? AND vod_time BETWEEN ? AND ? THEN 1 ELSE 0 END) AS updated`,
+			start, end, start, start, end).
+		Where("vod_time BETWEEN ? AND ?", start, end).
+		Group("type_id").Scan(&rows)
+
+	// 分类名映射
+	var types []model.Type
+	m.db.Select("type_id, type_name").Find(&types)
+	nameMap := make(map[int]string, len(types))
+	for _, t := range types {
+		nameMap[t.TypeID] = t.TypeName
+	}
+	stats := make([]typeStat, 0, len(rows))
+	var totalAdded, totalUpdated int64
+	for _, r := range rows {
+		stats = append(stats, typeStat{TypeID: r.TypeID, TypeName: nameMap[r.TypeID], Added: r.Added, Updated: r.Updated})
+		totalAdded += r.Added
+		totalUpdated += r.Updated
+	}
+	// 新增影片名示例(最多 50 部)
+	names := make([]string, 0)
+	m.db.Model(&model.Vod{}).
+		Where("vod_time_add BETWEEN ? AND ?", start, end).
+		Order("vod_id ASC").Limit(50).Pluck("vod_name", &names)
+	return stats, names, totalAdded, totalUpdated
 }
 
 // ClearFinished 清空已结束的采集任务记录(运行中的保留)
@@ -247,14 +411,34 @@ func (m *Manager) ClearBinds(collectURL string) (int64, error) {
 	return res.RowsAffected, res.Error
 }
 
-// LoadBindMap 加载某采集接口的绑定映射: 远程分类ID -> 本地分类ID(仅 >0 的)
+// LoadBindMap 加载某采集接口的绑定映射: 远程分类ID -> 本地分类ID
+// 仅保留本地分类真实存在(type 表中可查到)的绑定; 失效绑定(分类表重建/删除)视为未绑定,
+// 对应条目不入库, 避免入库后分类显示为数字编号
 func (m *Manager) LoadBindMap(collectURL string) map[int]int {
 	cjflag := model.CjFlag(strings.TrimSpace(collectURL))
 	var list []model.CollectBind
 	m.db.Where("cjflag = ?", cjflag).Find(&list)
 	out := make(map[int]int, len(list))
+	if len(list) == 0 {
+		return out
+	}
+	// 收集绑定的本地分类ID并校验是否仍存在于 type 表
+	localIDs := make([]int, 0, len(list))
 	for _, b := range list {
 		if b.LocalTypeID > 0 {
+			localIDs = append(localIDs, b.LocalTypeID)
+		}
+	}
+	valid := map[int]bool{}
+	if len(localIDs) > 0 {
+		var types []model.Type
+		m.db.Where("type_id IN ?", localIDs).Select("type_id").Find(&types)
+		for _, t := range types {
+			valid[t.TypeID] = true
+		}
+	}
+	for _, b := range list {
+		if b.LocalTypeID > 0 && valid[b.LocalTypeID] {
 			out[b.RemoteTypeID] = b.LocalTypeID
 		}
 	}
@@ -337,11 +521,19 @@ func (m *Manager) runLoop(rt *RunningTask) {
 		// 已完成的任务自动清理, 只保留运行中/中断的任务记录
 		if rt.Task.Status == "finished" {
 			m.db.Delete(&model.CollectTask{}, rt.Task.ID)
-			log.Printf("[采集] 任务#%d 已完成, 已自动清理", rt.Task.ID)
+			slog.Info("采集任务已完成并自动清理", "task_id", rt.Task.ID)
 		} else {
 			m.db.Save(rt.Task)
-			log.Printf("[采集] 任务#%d 结束: %s", rt.Task.ID, rt.Task.Status)
+			slog.Info("采集任务结束", "task_id", rt.Task.ID, "status", rt.Task.Status)
 		}
+		// 中断记录只保留每个规则最近一次: 清理同规则更旧的已停止/失败任务
+		if err := m.db.Where("collect_id = ? AND id <> ? AND status IN ?",
+			rt.Task.CollectID, rt.Task.ID, []string{"stopped", "failed"}).
+			Delete(&model.CollectTask{}).Error; err != nil {
+			slog.Warn("清理旧中断任务记录失败", "err", err)
+		}
+		// 任务结束时写结果日志(含分类统计与新增影片, 数据源为 vod 表, 不依赖任务记录)
+		m.writeTaskLog(rt)
 	}()
 	go m.pool.Run(rt.ctx, jobs, results)
 
@@ -398,22 +590,39 @@ func (m *Manager) runLoop(rt *RunningTask) {
 		if res.TotalCount > 0 {
 			rt.Task.TotalCount = res.TotalCount
 		}
+		rt.Skipped += res.Skipped // 累计未绑定分类而跳过的条目数
 		rt.Task.CurrentPage = rt.Task.StartPage - 1 + donePages // 绝对页码(续采保持进度连续)
 		if res.Err != nil {
 			rt.Task.FailCount++
 			consecFails++
 			rt.Task.ErrorMsg = fmt.Sprintf("第%d页: %v", res.Page, res.Err)
-			log.Printf("[采集] 任务#%d 第%d页失败: %v", rt.Task.ID, res.Page, res.Err)
+			// 采集过程日志: 记录每页失败原因
+			m.WriteLog(rt.Task.CollectID, rt.Task.CollectName, rt.Action, "running",
+				fmt.Sprintf("第%d页采集失败: %v", res.Page, res.Err),
+				map[string]interface{}{"page": res.Page, "failed": true})
+			slog.Warn("采集页失败", "task_id", rt.Task.ID, "page", res.Page, "err", res.Err)
 			// 连续多页失败视为接口不可用(多为 DNS/网络故障), 中止任务等待人工续采
 			if consecFails >= 5 {
 				rt.Task.Status = "failed"
 				rt.Task.ErrorMsg = fmt.Sprintf("连续%d页请求失败, 已自动中止(多为网络/DNS故障, 可稍后续采): %v", consecFails, res.Err)
-				log.Printf("[采集] 任务#%d 连续%d页失败, 自动中止", rt.Task.ID, consecFails)
+				slog.Warn("采集连续失败自动中止", "task_id", rt.Task.ID, "consec_fails", consecFails)
 				return
 			}
 		} else {
 			consecFails = 0
 			rt.Task.SuccessCount += res.ItemsCount
+			// 采集过程日志: 记录每页结果(含逐条影片处理明细, 后台可实时查看苹果CMS式采集过程)
+			m.WriteLog(rt.Task.CollectID, rt.Task.CollectName, rt.Action, "running",
+				fmt.Sprintf("第%d页采集完成: 解析%d条, 新增%d部, 更新%d部, 跳过%d条",
+					res.Page, res.ItemsCount, res.Added, res.Updated, res.Skipped),
+				map[string]interface{}{
+					"page":    res.Page,
+					"parsed":  res.ItemsCount,
+					"added":   res.Added,
+					"updated": res.Updated,
+					"skipped": res.Skipped,
+					"vods":    res.Vods,
+				})
 			// 空页且无报错: 接口已无更多数据, 停止翻页
 			// (部分接口对超界页码仍返回最后一页数据, 此时靠 pagecount 终止)
 			if res.ItemsCount == 0 {

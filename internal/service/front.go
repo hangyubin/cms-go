@@ -11,6 +11,7 @@ import (
 
 	"iycms/internal/cache"
 	"iycms/internal/model"
+	"iycms/internal/theme"
 )
 
 // FrontService 前台业务服务
@@ -63,10 +64,19 @@ func (s *FrontService) GetPlayerConfig() *PlayerConfig {
 
 // PageData 分页数据
 type PageData struct {
-	Page      int `json:"page"`
-	PageCount int `json:"pagecount"`
+	Page      int   `json:"page"`
+	PageCount int   `json:"pagecount"`
 	Total     int64 `json:"total"`
-	PageSize  int `json:"pagesize"`
+	PageSize  int   `json:"pagesize"`
+}
+
+// buildPageData 构造分页数据(统一工具函数, 避免重复计算)
+func buildPageData(page, pageSize int, total int64) *PageData {
+	pageCount := int((total + int64(pageSize) - 1) / int64(pageSize))
+	if pageCount == 0 {
+		pageCount = 1
+	}
+	return &PageData{Page: page, PageCount: pageCount, Total: total, PageSize: pageSize}
 }
 
 // HomeData 首页数据
@@ -83,8 +93,12 @@ type TypeItem struct {
 	Vods     []model.Vod  `json:"vods,omitempty"`
 }
 
-// GetHome 首页: 全部分类 + 各分类最新视频 + 全局最新/热门
-func (s *FrontService) GetHome() (*HomeData, error) {
+// GetHome 首页: 按主题配置查询(幻灯/最新/热门/分类专区)。
+// cfg 为 nil 时使用默认配置; 配置变化后由 SaveConfig 主动清缓存, 下次请求重建。
+func (s *FrontService) GetHome(cfg *theme.Config) (*HomeData, error) {
+	if cfg == nil {
+		cfg = theme.DefaultConfig()
+	}
 	if v, ok := s.cache.Get("home"); ok {
 		if home, ok := v.(*HomeData); ok {
 			return home, nil
@@ -93,32 +107,128 @@ func (s *FrontService) GetHome() (*HomeData, error) {
 		s.cache.Del("home")
 	}
 	home := &HomeData{}
-	var parents []model.Type
-	if err := s.db.Where("type_mid = ? AND type_pid = 0 AND type_status = 1", 1).
-		Order("type_sort ASC").Find(&parents).Error; err != nil {
-		return nil, err
+
+	// ---- 分类专区 -------
+	if cfg.Home.Types.Enable {
+		var parents []model.Type
+		if err := s.db.Where("type_mid = ? AND type_pid = 0 AND type_status = 1", 1).
+			Order("type_sort ASC").Find(&parents).Error; err != nil {
+			return nil, err
+		}
+		// 批量加载全部子分类(1 条 SQL 代替 N 条)
+		parentIDs := make([]int, 0, len(parents))
+		for _, p := range parents {
+			parentIDs = append(parentIDs, p.TypeID)
+		}
+		allChildren := map[int][]model.Type{}
+		if len(parentIDs) > 0 {
+			var children []model.Type
+			s.db.Where("type_pid IN ? AND type_status = 1", parentIDs).
+				Order("type_sort ASC").Find(&children)
+			for _, c := range children {
+				allChildren[c.TypePid] = append(allChildren[c.TypePid], c)
+			}
+		}
+		// 预加载 type_id -> 子分类 IDs 映射(避免 TypeAndChildren 逐条查询)
+		typeChildIDs := map[int][]int{}
+		for _, p := range parents {
+			ids := []int{p.TypeID}
+			for _, c := range allChildren[p.TypeID] {
+				ids = append(ids, c.TypeID)
+			}
+			typeChildIDs[p.TypeID] = ids
+		}
+		sortSQL := typesSortSQL(cfg.Home.Types.Sort)
+		limit := cfg.Home.Types.Count
+		if limit <= 0 {
+			limit = 12
+		}
+		for i := range parents {
+			item := TypeItem{Type: parents[i]}
+			item.Children = allChildren[parents[i].TypeID]
+			// 顶级分类专区同时展示其二级分类下的视频
+			s.db.Where("type_id IN ? AND vod_status = 1", typeChildIDs[parents[i].TypeID]).
+				Order(sortSQL).Limit(limit).Find(&item.Vods)
+			home.Types = append(home.Types, item)
+		}
 	}
-	for i := range parents {
-		item := TypeItem{Type: parents[i]}
-		s.db.Where("type_pid = ? AND type_status = 1", parents[i].TypeID).
-			Order("type_sort ASC").Find(&item.Children)
-		// 顶级分类专区同时展示其二级分类下的视频, 解决二级分类未归属问题
-		s.db.Where("type_id IN ? AND vod_status = 1", s.TypeAndChildren(parents[i].TypeID)).
-			Order("vod_time DESC").Limit(12).Find(&item.Vods)
-		home.Types = append(home.Types, item)
+
+	// ---- 最新更新 -------
+	if cfg.Home.Latest.Enable {
+		q := s.db.Where("vod_status = 1").Order("vod_time DESC")
+		if n := cfg.Home.Latest.Count; n > 0 {
+			q = q.Limit(n)
+		} else {
+			q = q.Limit(18)
+		}
+		q.Find(&home.Latest)
 	}
-	s.db.Where("vod_status = 1").Order("vod_time DESC").Limit(18).Find(&home.Latest)
-	s.db.Where("vod_status = 1").Order("vod_hits DESC").Limit(18).Find(&home.Hot)
-	// 轮播大图: 优先取带横版幻灯图(vod_pic_slide)的高分热门视频
-	s.db.Where("vod_status = 1 AND vod_pic_slide != '' AND vod_score >= 7").
-		Order("vod_hits DESC").Limit(8).Find(&home.Slides)
-	if len(home.Slides) < 4 { // 幻灯图不足时用热门高分补齐(前端回退竖版海报)
-		s.db.Where("vod_status = 1 AND vod_score >= 7").
-			Order("vod_hits DESC").Limit(8).Find(&home.Slides)
+
+	// ---- 热门推荐(推荐度 1-8, 9 为 Hero 幻灯专用, 0=未推荐不显示) -------
+	if cfg.Home.Hot.Enable {
+		q := s.db.Where("vod_status = 1")
+		n := cfg.Home.Hot.Recommend
+		if n < 1 {
+			n = 1 // 未推荐(推荐度 0)的不展示
+		}
+		q = q.Where("vod_recommend BETWEEN ? AND 8", n)
+		q = q.Order("vod_hits DESC")
+		if n := cfg.Home.Hot.Count; n > 0 {
+			q = q.Limit(n)
+		} else {
+			q = q.Limit(18)
+		}
+		q.Find(&home.Hot)
+	}
+
+	// ---- 轮播幻灯(推荐度门槛可配) -------
+	if cfg.Home.Slide.Enable {
+		q := s.db.Where("vod_status = 1")
+		if n := cfg.Home.Slide.Recommend; n > 0 {
+			q = q.Where("vod_recommend >= ?", n)
+		}
+		col, dir := slideSortSQL(cfg.Home.Slide.Sort, cfg.Home.Slide.Order)
+		q = q.Order(col + " " + dir)
+		if cfg.Home.Slide.Sort == "recommend" || cfg.Home.Slide.Sort == "" {
+			q = q.Order("vod_hits DESC") // 推荐度相同时按人气
+		}
+		if n := cfg.Home.Slide.MaxNum; n > 0 {
+			q = q.Limit(n)
+		} else {
+			q = q.Limit(9)
+		}
+		q.Find(&home.Slides)
 	}
 
 	s.cache.Set("home", home)
 	return home, nil
+}
+
+// slideSortSQL 幻灯排序字段白名单映射(recommend/time/hits/score)与方向(desc/asc)
+func slideSortSQL(sort, order string) (string, string) {
+	col := map[string]string{
+		"recommend": "vod_recommend", "time": "vod_time", "hits": "vod_hits", "score": "vod_score",
+	}[sort]
+	if col == "" {
+		col = "vod_recommend"
+	}
+	dir := "DESC"
+	if order == "asc" {
+		dir = "ASC"
+	}
+	return col, dir
+}
+
+// typesSortSQL 分类专区排序字段白名单映射(time/hits/score)
+func typesSortSQL(sort string) string {
+	switch sort {
+	case "hits":
+		return "vod_hits DESC"
+	case "score":
+		return "vod_score DESC"
+	default:
+		return "vod_time DESC"
+	}
 }
 
 // GetTypes 分类树(带缓存)
@@ -214,12 +324,7 @@ func (s *FrontService) ListVod(q ListQuery) (*PageData, []model.Vod, error) {
 		return nil, nil, err
 	}
 
-	pageCount := int((total + int64(q.PageSize) - 1) / int64(q.PageSize))
-	if pageCount == 0 {
-		pageCount = 1
-	}
-	pd := &PageData{Page: q.Page, PageCount: pageCount, Total: total, PageSize: q.PageSize}
-	return pd, list, nil
+	return buildPageData(q.Page, q.PageSize, total), list, nil
 }
 
 // TypeAndChildren 返回分类自身及全部二级分类 ID(若自身已是二级则仅返回自身)
@@ -390,11 +495,7 @@ func (s *FrontService) Search(keyword string, q ListQuery) (*PageData, []model.V
 		Limit(q.PageSize).Find(&list).Error; err != nil {
 		return nil, nil, err
 	}
-	pageCount := int((total + int64(q.PageSize) - 1) / int64(q.PageSize))
-	if pageCount == 0 {
-		pageCount = 1
-	}
-	return &PageData{Page: q.Page, PageCount: pageCount, Total: total, PageSize: q.PageSize}, list, nil
+	return buildPageData(q.Page, q.PageSize, total), list, nil
 }
 
 // AddPlayLog 记录播放(含线路/集数进度, 用于记忆播放)
@@ -434,14 +535,26 @@ func (s *FrontService) GetHistory(ip string, limit int) ([]HistoryItem, error) {
 		return nil, err
 	}
 	items := make([]HistoryItem, 0, len(logs))
+	// 批量查询视频海报/备注(避免 N+1 查询)
+	vodIDs := make([]int, 0, len(logs))
+	for _, l := range logs {
+		vodIDs = append(vodIDs, l.VodID)
+	}
+	vodMap := make(map[int]*model.Vod, len(vodIDs))
+	if len(vodIDs) > 0 {
+		var vods []model.Vod
+		s.db.Model(&model.Vod{}).Select("vod_id, vod_pic, vod_remarks").
+			Where("vod_id IN ?", vodIDs).Find(&vods)
+		for i := range vods {
+			vodMap[vods[i].VodID] = &vods[i]
+		}
+	}
 	for _, l := range logs {
 		it := HistoryItem{
 			VodID: l.VodID, VodName: l.VodName, EpName: l.EpName,
 			FromIdx: l.FromIdx, Nid: l.Nid, CreatedAt: l.CreatedAt,
 		}
-		// 补海报/备注
-		var v model.Vod
-		if err := s.db.Model(&model.Vod{}).Select("vod_pic, vod_remarks").Where("vod_id = ?", l.VodID).First(&v).Error; err == nil {
+		if v, ok := vodMap[l.VodID]; ok {
 			it.VodPic = v.VodPic
 			it.VodRemarks = v.VodRemarks
 		}
@@ -516,11 +629,7 @@ func (s *FrontService) ActorVods(actorName string, page, pageSize int) (*PageDat
 		Limit(pageSize).Find(&list).Error; err != nil {
 		return nil, nil, err
 	}
-	pageCount := int((total + int64(pageSize) - 1) / int64(pageSize))
-	if pageCount == 0 {
-		pageCount = 1
-	}
-	return &PageData{Page: page, PageCount: pageCount, Total: total, PageSize: pageSize}, list, nil
+	return buildPageData(page, pageSize, total), list, nil
 }
 
 // SearchHot 搜索热词: 播放量最高的视频名称(近似的热门搜索), 带缓存

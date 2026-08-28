@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// randSrc 独立随机源, 避免 math/rand 全局锁竞争
+var randSrc = rand.New(rand.NewSource(time.Now().UnixNano()))
+
 // userAgents 随机 UA 池(防资源站通过固定 UA 识别爬虫封 IP)
 var userAgents = []string{
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
@@ -109,7 +112,7 @@ func sleepJitter(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return nil
 	}
-	jitter := time.Duration(rand.Int63n(int64(d)))
+	jitter := time.Duration(randSrc.Int63n(int64(d)))
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -124,7 +127,7 @@ func (f *Fetcher) doGet(ctx context.Context, url string) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	// 随机 UA + 常见浏览器请求头
-	req.Header.Set("User-Agent", userAgents[rand.Intn(len(userAgents))])
+	req.Header.Set("User-Agent", userAgents[randSrc.Intn(len(userAgents))])
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	req.Header.Set("Connection", "keep-alive")

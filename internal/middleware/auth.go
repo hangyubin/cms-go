@@ -21,7 +21,7 @@ func GenerateToken(adminID int, adminName string) (string, error) {
 	claims := jwt.MapClaims{
 		"aid":  adminID,
 		"name": adminName,
-		"exp":  time.Now().Add(24 * 7 * time.Hour).Unix(),
+		"exp":  time.Now().Add(24 * time.Hour).Unix(), // 24 小时过期(关浏览器由 sessionStorage 清除)
 		"iat":  time.Now().Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

@@ -1,0 +1,143 @@
+{{define "layout"}}<!DOCTYPE html>
+{{/* 站点信息(后台-模板管理-主题配置): ThemeCfg 由渲染引擎自动注入 */}}
+{{$siteName := or .ThemeCfg.Site.Title "影视Go"}}
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}} - {{$siteName}}</title>
+  <meta name="description" content="影视Go - 免费高清影视在线观看, 海量电影、电视剧、综艺、动漫, 支持多线路播放、自动连播。">
+  <meta name="keywords" content="影视,电影,电视剧,综艺,动漫,在线观看,高清影视">
+  {{if .ThemeCfg.Site.Favicon}}<link rel="icon" type="image/png" href="{{.ThemeCfg.Site.Favicon}}">{{end}}
+  <link rel="stylesheet" href="/vendor/mxpro/swiper-bundle.min.css?v={{buildTag}}">
+  <link rel="stylesheet" href="/vendor/mxpro/style.css?v={{buildTag}}">
+  <link rel="stylesheet" href="/vendor/mxpro/user.css?v={{buildTag}}">
+  <link rel="stylesheet" id="theme-css" href="/vendor/mxpro/white.css?v={{buildTag}}">
+  <link rel="stylesheet" href="/css/custom.css?v={{buildTag}}">
+</head>
+<body>
+<div class="mxpro{{if .BodyClass}} {{.BodyClass}}{{else if .IsHome}} homepage{{else}} page{{end}}">
+  <!-- Header -->
+  <div class="header">
+    <div class="header-box">
+      <div class="logo">
+        <a href="/" title="{{$siteName}}">
+          {{/* 配置了 logo 图片则显示图片(logo1=浅色/logo2=深色), 未配置的回退文字 logo */}}
+          {{if or .ThemeCfg.Site.LogoLight .ThemeCfg.Site.LogoDark}}
+          {{if .ThemeCfg.Site.LogoLight}}<img class="logo1 logo-img" src="{{.ThemeCfg.Site.LogoLight}}" alt="{{$siteName}}">{{else}}<span class="wordmark logo1">{{$siteName}}</span>{{end}}
+          {{if .ThemeCfg.Site.LogoDark}}<img class="logo2 logo-img" src="{{.ThemeCfg.Site.LogoDark}}" alt="{{$siteName}}">{{else}}<span class="wordmark logo2">{{$siteName}}</span>{{end}}
+          {{else}}
+          <span class="wordmark logo2">{{$siteName}}</span>
+          <span class="wordmark logo1">{{$siteName}}</span>
+          {{end}}
+        </a>
+      </div>
+      <div class="search-box">
+        <div class="searchbar-main">
+          <form name="search">
+            <div class="searchbar">
+              <input class="search-input" type="text" autocomplete="off" placeholder="{{if .ThemeCfg.Site.SearchPlaceholder}}{{.ThemeCfg.Site.SearchPlaceholder}}{{else}}搜索影片 / 演员 / 导演{{end}}">
+              <button class="search-btn search-go btn-search" type="submit"><i class="iconfont icon-search"></i></button>
+              <button class="cancel-btn" type="button">取消</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="header-op">
+        <div class="header-op-list">
+          <div class="drop">
+            <div class="header-op-list-btn header-op-history"><i class="iconfont icon-history-o"></i><span>观看记录</span></div>
+            <div class="drop-content drop-history">
+              <div class="drop-content-box">
+                <ul class="drop-content-items historical">
+                  <li class="drop-item drop-item-title"><i class="iconfont icon-history"></i><strong>我的观影记录</strong></li>
+                </ul>
+              </div>
+            </div>
+            <div class="shortcuts-mobile-overlay"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="navbar">
+      <ul class="navbar-items">
+        <li class="navbar-item{{if .IsHome}} active{{end}}">
+          <a href="/" class="links{{if .IsHome}} current{{end}}">
+            {{if .IsHome}}<div class="current"></div>{{end}}
+            <i class="iconfont icon-arrow-go"></i>
+            <i class="iconfont icon-home-o"></i>
+            <span>首页</span>
+          </a>
+        </li>
+        <li class="navbar-hr"></li>
+        {{range .NavTypes}}
+        <li class="navbar-item{{if and $.Extra (eq $.Extra.typeID .TypeID)}} active{{end}}">
+          <a href="/list/{{.TypeID}}.html" class="links{{if and $.Extra (eq $.Extra.typeID .TypeID)}} current{{end}}" title="{{.TypeName}}">
+            {{if and $.Extra (eq $.Extra.typeID .TypeID)}}<div class="current"></div>{{end}}
+            <i class="iconfont icon-arrow-go"></i>
+            <i class="iconfont icon-{{navIcon .TypeName}}"></i>
+            <span>{{.TypeName}}</span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    <div class="side-op">
+      <div class="header-op-list">
+        <div class="header-op-list-btn header-op-search"><i class="iconfont icon-search"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="main">
+    <div class="content">
+      {{block "content" .}}{{end}}
+    </div>
+  </div>
+
+  <!-- Fixed Group (theme switch + back to top) -->
+  <div class="fixedGroup" style="z-index:50">
+    <div class="fixedGroup-item theme-switch-btn">
+      <div class="fixedGroup__cell">
+        <span class="fixedGroup__triangle"></span>
+        <div class="txt" id="changeAppearance">切换深色外观</div>
+      </div>
+      <i class="iconfont icon-yejian"></i>
+    </div>
+    <div class="fixedGroup-item retop">
+      <div class="fixedGroup__cell">
+        <span class="fixedGroup__triangle"></span>
+        <div>回到顶部</div>
+      </div>
+      <i class="iconfont icon-top"></i>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div class="content">
+      <div class="footer-content">
+        <div class="foot-logo">
+          <span class="wordmark logo2">{{$siteName}}</span>
+          <span class="wordmark logo1">{{$siteName}}</span>
+        </div>
+        <div class="foot-copyright">
+          {{if .ThemeCfg.Site.FooterText}}<p style="font-size:12px;color:#8590a6">{{.ThemeCfg.Site.FooterText}}</p>{{end}}
+          <p style="font-size:12px;color:#8590a6">Powered by iycms-go · 前端模板 mxone pro</p>
+          <p>© {{.Year}} {{$siteName}} · All Rights Reserved</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/vendor/mxpro/swiper-bundle.min.js?v={{buildTag}}"></script>
+<script src="/js/app.js?v={{buildTag}}"></script>
+{{block "scripts" .}}{{end}}
+</body>
+</html>{{end}}

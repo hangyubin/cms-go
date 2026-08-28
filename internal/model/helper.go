@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 func splitBy(s, sep string) []string {
 	if s == "" {
@@ -30,14 +33,36 @@ var playerNames = map[string]string{
 	"yongle": "永乐", "bdyspan": "百度云盘", "zhua": "爪哇",
 }
 
-func playerName(from string) string {
-	// 优先从数据库播放器表读取名称映射(后台可配置), 未命中时回退到内置硬编码表
-	if DB != nil {
-		var p Player
-		if err := DB.Where("player_flag = ? AND player_status = 1", from).First(&p).Error; err == nil && p.PlayerName != "" {
-			return p.PlayerName
-		}
+// playerDBCache 数据库播放器名称缓存(flag -> name), 启动时批量加载, 避免 N+1 查询
+var playerDBCache sync.Map
+
+// LoadPlayerNames 启动时批量加载数据库中的播放器名称映射
+func LoadPlayerNames() {
+	if DB == nil {
+		return
 	}
+	var players []Player
+	if err := DB.Where("player_status = 1").Find(&players).Error; err != nil {
+		return
+	}
+	// 清空旧缓存后重新加载
+	playerDBCache = sync.Map{}
+	for _, p := range players {
+		playerDBCache.Store(strings.ToLower(p.PlayerFlag), p.PlayerName)
+	}
+}
+
+// RefreshPlayerCache 播放器变更后刷新缓存
+func RefreshPlayerCache() {
+	LoadPlayerNames()
+}
+
+func playerName(from string) string {
+	// 优先从数据库缓存中读取(启动时批量加载, 无 N+1 问题)
+	if name, ok := playerDBCache.Load(strings.ToLower(from)); ok {
+		return name.(string)
+	}
+	// 回退到内置硬编码表
 	if name, ok := playerNames[strings.ToLower(from)]; ok {
 		return name
 	}

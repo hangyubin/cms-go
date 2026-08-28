@@ -12,7 +12,6 @@ import (
 
 	"iycms/internal/cache"
 	"iycms/internal/model"
-	"iycms/internal/util"
 )
 
 // Pipeline 数据管道: 分类映射 -> 去重 -> 批量入库
@@ -25,11 +24,20 @@ func NewPipeline(db *gorm.DB) *Pipeline {
 	return &Pipeline{db: db}
 }
 
-// SaveBatch 批量保存采集数据, 返回 (新增数, 更新数)
+// VodSaveItem 单条影片的采集处理结果(苹果CMS式逐条实时日志)
+type VodSaveItem struct {
+	Name     string `json:"name"`                // 影片名
+	Status   string `json:"status"`              // added=新增 updated=更新 skipped=跳过(未绑定/失效/重复)
+	TypeName string `json:"type_name,omitempty"` // 本地分类名
+}
+
+// SaveBatch 批量保存采集数据, 返回 (新增数, 更新数, 跳过数, 逐条影片处理明细)
 // bindMap 为全局绑定映射(苹果CMS模式): 远程分类ID -> 本地分类ID; 仅采集已绑定的条目
-func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Collect) (int, int, error) {
+// 跳过数 = 因未绑定本地分类(或绑定的分类已失效/页内重复)而未入库的条目数
+// 逐条明细用于苹果CMS式采集过程日志(每条影片一行: 片名/处理结果/分类)
+func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Collect) (int, int, int, []VodSaveItem, error) {
 	if len(items) == 0 {
-		return 0, 0, nil
+		return 0, 0, 0, nil, nil
 	}
 
 	// 0. 应用采集过滤(参考苹果CMS): 播放源过滤/年份过滤
@@ -37,34 +45,49 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 
 	// 1. 解析分类(苹果CMS模式): 用远程分类ID查全局绑定表, 未绑定的条目跳过(不入库)
 	if len(bindMap) == 0 {
-		return 0, 0, nil
+		return 0, 0, len(items), skipItems(items), nil // 全部未绑定, 全部跳过
 	}
-	// 本地分类ID -> 父分类ID(用于 vod_type_1)
-	typeParents, err := p.resolveTypeParents(bindMap)
+	// 本地分类ID -> 父分类ID(用于 vod_type_1); 仅真实存在的分类才有映射, 兼作有效性校验
+	typeParents, typeNames, err := p.resolveTypeParents(bindMap)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, nil, err
+	}
+	if len(typeParents) == 0 {
+		return 0, 0, len(items), skipItems(items), nil // 绑定的本地分类全部失效(如分类表重建), 全部跳过
 	}
 
 	// 2. 转换为 model.Vod
 	vods := make([]*model.Vod, 0, len(items))
+	results := make([]VodSaveItem, 0, len(items))
 	typeKeyExists := map[string]struct{}{}
+	skipped := 0
 	for i := range items {
 		it := &items[i]
 		remoteTID := parseIntSafe(it.TypeID)
 		tid, ok := bindMap[remoteTID]
 		if !ok {
-			continue // 远程分类未绑定, 跳过
+			skipped++ // 远程分类未绑定, 跳过
+			results = append(results, VodSaveItem{Name: it.VodName, Status: "skipped"})
+			continue
+		}
+		// 绑定指向的本地分类必须真实存在(防御: 失效绑定不入库, 避免分类显示为数字编号)
+		if _, valid := typeParents[tid]; !valid {
+			skipped++ // 绑定失效, 跳过
+			results = append(results, VodSaveItem{Name: it.VodName, Status: "skipped"})
+			continue
 		}
 		v := vodFromRaw(it, tid, typeParents[tid])
 		key := fmt.Sprintf("%d|%s|%s", v.TypeID, v.VodName, v.VodYear)
 		if _, dup := typeKeyExists[key]; dup {
+			skipped++ // 页内重复(同分类同片名同年份), 跳过
+			results = append(results, VodSaveItem{Name: it.VodName, Status: "skipped", TypeName: typeNames[tid]})
 			continue
 		}
 		typeKeyExists[key] = struct{}{}
 		vods = append(vods, v)
 	}
 	if len(vods) == 0 {
-		return 0, 0, nil
+		return 0, 0, skipped, results, nil
 	}
 
 	// 3. 查询已存在记录做去重(取回旧播放源用于合并)
@@ -94,24 +117,37 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 	added, updated := 0, 0
 	if len(toInsert) > 0 {
 		if err := p.db.CreateInBatches(toInsert, 200).Error; err != nil {
-			return 0, 0, fmt.Errorf("批量插入失败: %w", err)
+			return 0, 0, skipped, results, fmt.Errorf("批量插入失败: %w", err)
 		}
 		added = len(toInsert)
+		for _, v := range toInsert {
+			results = append(results, VodSaveItem{Name: v.VodName, Status: "added", TypeName: typeNames[v.TypeID]})
+		}
 	}
 	if len(toUpdate) > 0 {
 		for _, v := range toUpdate {
 			v.VodTime = now
 			if err := p.updateVod(v); err != nil {
-				return added, 0, err
+				return added, updated, skipped, results, err
 			}
 			updated++
+			results = append(results, VodSaveItem{Name: v.VodName, Status: "updated", TypeName: typeNames[v.TypeID]})
 		}
 	}
 	// 采集/新增成功, 立即失效首页缓存, 使前台即时反映新数据
 	if added > 0 || updated > 0 {
 		cache.Default.Del("home")
 	}
-	return added, updated, nil
+	return added, updated, skipped, results, nil
+}
+
+// skipItems 全部条目跳过(未绑定/绑定全失效)时的逐条明细
+func skipItems(items []VodRaw) []VodSaveItem {
+	out := make([]VodSaveItem, 0, len(items))
+	for i := range items {
+		out = append(out, VodSaveItem{Name: items[i].VodName, Status: "skipped"})
+	}
+	return out
 }
 
 // updateVod 按 map 强制更新(含零值), 避免结构体 Updates 跳过空字段导致旧值残留
@@ -371,79 +407,9 @@ func isM3U8(flag, url string) bool {
 	return strings.HasSuffix(u, ".m3u8")
 }
 
-// ensureTypes 确保分类存在, 返回 typeName -> typeID 与 typeID -> 父分类ID
-// 加锁防止并发 worker 同时创建同名分类产生重复行
-func (p *Pipeline) ensureTypes(items []VodRaw) (map[string]int, map[int]int, error) {
-	result := map[string]int{}
-	parents := map[int]int{}
-	// 收集去重后的分类名
-	names := map[string]struct{}{}
-	for i := range items {
-		if n := strings.TrimSpace(items[i].TypeName); n != "" {
-			names[n] = struct{}{}
-		}
-	}
-	if len(names) == 0 {
-		return result, parents, nil
-	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	// 查询已有
-	var types []model.Type
-	if err := p.db.Where("type_mid = ? AND type_name IN ?", 1, keysOf(names)).Find(&types).Error; err != nil {
-		return nil, nil, err
-	}
-	for _, t := range types {
-		result[t.TypeName] = t.TypeID
-		parents[t.TypeID] = t.TypePid
-	}
-
-	// 创建缺失分类
-	var missNames []string
-	for n := range names {
-		if _, ok := result[n]; !ok {
-			missNames = append(missNames, n)
-		}
-	}
-	if len(missNames) > 0 {
-		// 排序按父分类局部编号(与 BatchSaveTypes 规则一致): 同一父级下从已有最大值 +1 递增
-		sortBase := map[int]int{} // pid -> 该父级下当前最大排序
-		localSort := func(pid int) int {
-			if _, ok := sortBase[pid]; !ok {
-				var mx int
-				p.db.Model(&model.Type{}).
-					Where("type_pid = ? AND type_mid = 1", pid).
-					Select("COALESCE(MAX(type_sort),0)").Scan(&mx)
-				sortBase[pid] = mx
-			}
-			sortBase[pid]++
-			return sortBase[pid]
-		}
-		guessParent := p.guessParentFunc()
-		for _, n := range missNames {
-			pid := guessParent(n)
-			t := model.Type{
-				TypeName: n,
-				TypeEn:   slugify(n),
-				TypeSort: localSort(pid),
-				TypeMid:  1,
-				TypePid:  pid,
-				TypeStatus: 1,
-			}
-			if err := p.db.Create(&t).Error; err != nil {
-				return nil, nil, err
-			}
-			result[n] = t.TypeID
-			parents[t.TypeID] = pid
-		}
-	}
-	return result, parents, nil
-}
-
-// resolveTypeParents 根据绑定映射中的本地分类ID, 查询其父分类ID(用于 vod_type_1)
-func (p *Pipeline) resolveTypeParents(bindMap map[int]int) (map[int]int, error) {
+// resolveTypeParents 根据绑定映射中的本地分类ID, 查询其父分类ID(用于 vod_type_1)与分类名(用于过程日志)
+// 仅真实存在的分类才会返回映射, 兼作绑定有效性校验
+func (p *Pipeline) resolveTypeParents(bindMap map[int]int) (map[int]int, map[int]string, error) {
 	ids := make([]int, 0, len(bindMap))
 	for _, id := range bindMap {
 		if id > 0 {
@@ -451,57 +417,25 @@ func (p *Pipeline) resolveTypeParents(bindMap map[int]int) (map[int]int, error) 
 		}
 	}
 	parents := map[int]int{}
+	names := map[int]string{}
 	if len(ids) == 0 {
-		return parents, nil
+		return parents, names, nil
 	}
 	var types []model.Type
 	if err := p.db.Where("type_id IN ?", ids).Find(&types).Error; err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, t := range types {
 		parents[t.TypeID] = t.TypePid
+		names[t.TypeID] = t.TypeName
 	}
-	return parents, nil
+	return parents, names, nil
 }
 
 // parseIntSafe 安全解析字符串为 int(失败返回 0)
 func parseIntSafe(s string) int {
 	n, _ := strconv.Atoi(strings.TrimSpace(s))
 	return n
-}
-
-// guessParentFunc 返回"分类名 -> 父分类ID"推断函数(与 maccms 标准分类体系对齐):
-// 综艺类 → 综艺; 动漫/动画类 → 动漫; xx片 → 电影; xx剧 → 电视剧; 其余保持顶级
-// 需在 p.mu 锁内调用(内部查询数据库)
-func (p *Pipeline) guessParentFunc() func(string) int {
-	var parents []model.Type
-	p.db.Where("type_pid = 0 AND type_status = 1 AND type_name IN ?",
-		[]string{"电影", "电视剧", "电视", "综艺", "动漫"}).Find(&parents)
-	byName := map[string]int{}
-	for _, t := range parents {
-		byName[t.TypeName] = t.TypeID
-	}
-	pick := func(names ...string) int {
-		for _, n := range names {
-			if id, ok := byName[n]; ok {
-				return id
-			}
-		}
-		return 0
-	}
-	return func(name string) int {
-		switch {
-		case strings.Contains(name, "综艺"):
-			return pick("综艺")
-		case strings.Contains(name, "动漫"), strings.Contains(name, "动画"):
-			return pick("动漫")
-		case strings.Contains(name, "片"):
-			return pick("电影")
-		case strings.Contains(name, "剧"):
-			return pick("电视剧", "电视")
-		}
-		return 0
-	}
 }
 
 // findExists 查询已存在记录 (type_id, name, year), 返回 key -> 旧记录
@@ -691,15 +625,6 @@ func fallbackDesc(r *VodRaw) string {
 	return b.String()
 }
 
-// keysOf / idsOf / namesOf / yearsOf 辅助提取
-func keysOf(m map[string]struct{}) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
-}
-
 func idsOf(vods []*model.Vod) []int {
 	out := make([]int, 0, len(vods))
 	for _, v := range vods {
@@ -743,10 +668,3 @@ func letterOf(name string) string {
 	return "0"
 }
 
-// slugify 生成完整拼音(中文 -> 拼音, 英文/数字保留)
-func slugify(name string) string {
-	if name == "" {
-		return "other"
-	}
-	return util.Slugify(name)
-}

@@ -89,13 +89,27 @@ func (SiteSetting) TableName() string { return "go_site_setting" }
 // PlayLog 播放记录表
 type PlayLog struct {
 	ID        int    `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	VodID     int    `gorm:"column:vod_id;index" json:"vod_id"`
+	VodID     int    `gorm:"column:vod_id;index:idx_ip_vod_created,priority:2" json:"vod_id"`
 	VodName   string `gorm:"column:vod_name;size:255" json:"vod_name"`
-	IP        string `gorm:"column:ip;size:50" json:"ip"`
+	IP        string `gorm:"column:ip;size:50;index:idx_ip_vod_created,priority:1" json:"ip"`
 	EpName    string `gorm:"column:ep_name;size:100" json:"ep_name"`
 	FromIdx   int    `gorm:"column:from_idx" json:"from_idx"` // 播放线路下标(记忆播放)
 	Nid       int    `gorm:"column:nid" json:"nid"`           // 集数下标(记忆播放)
-	CreatedAt int64  `gorm:"column:created_at;index" json:"created_at"`
+	CreatedAt int64  `gorm:"column:created_at;index:idx_ip_vod_created,priority:3" json:"created_at"`
 }
 
 func (PlayLog) TableName() string { return "go_play_log" }
+
+// CollectLog 采集日志表(记录定时/手动采集的执行情况, 供后台查看)
+type CollectLog struct {
+	ID        int    `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
+	CollectID int    `gorm:"column:collect_id;index" json:"collect_id"`
+	RuleName  string `gorm:"column:rule_name;size:60" json:"rule_name"`
+	Action    string `gorm:"column:action;size:20" json:"action"` // timer_trigger/manual/collect/bind
+	Status    string `gorm:"column:status;size:10;index" json:"status"` // success/fail/running
+	Message   string `gorm:"column:message;size:255" json:"message"`
+	Detail    string `gorm:"column:detail;type:text" json:"detail"` // JSON: {pages, total, success, fail, duration}
+	CreatedAt int64  `gorm:"column:created_at;index" json:"created_at"`
+}
+
+func (CollectLog) TableName() string { return "go_collect_log" }

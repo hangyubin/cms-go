@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,24 @@ func NewAdminService(db *gorm.DB) *AdminService {
 // DB 暴露数据库实例
 func (s *AdminService) DB() *gorm.DB {
 	return s.db
+}
+
+// ---------- 认证 ----------
+
+// ChangePassword 修改当前管理员密码(校验原密码)
+func (s *AdminService) ChangePassword(adminID int, oldPwd, newPwd string) error {
+	var admin model.Admin
+	if err := s.db.Where("admin_id = ?", adminID).First(&admin).Error; err != nil {
+		return errors.New("账号不存在")
+	}
+	if !admin.CheckPassword(oldPwd) {
+		return errors.New("原密码错误")
+	}
+	hash, err := model.HashPassword(newPwd)
+	if err != nil {
+		return fmt.Errorf("生成密码哈希失败: %w", err)
+	}
+	return s.db.Model(&admin).Update("admin_pwd", hash).Error
 }
 
 // ---------- 设置 ----------
@@ -361,6 +381,11 @@ type AdminVodQuery struct {
 	TypeID   int
 	Keyword  string
 	Status   int // 0 全部 1已审 2待审
+	Sort     string
+	Area     string
+	Year     string
+	Lang     string
+	HasPlay  int // 0 全部 1 有播放源 2 无播放源
 	Page     int
 	PageSize int
 }
@@ -378,28 +403,92 @@ func (s *AdminService) ListVods(q AdminVodQuery) (*PageData, []model.Vod, error)
 		db = db.Where("type_id = ?", q.TypeID)
 	}
 	if q.Keyword != "" {
-		db = db.Where("vod_name LIKE ?", "%"+q.Keyword+"%")
+		kw := "%" + q.Keyword + "%"
+		db = db.Where("vod_name LIKE ? OR vod_actor LIKE ?", kw, kw)
 	}
 	if q.Status == 1 {
 		db = db.Where("vod_status = 1")
 	} else if q.Status == 2 {
 		db = db.Where("vod_status = 0")
 	}
+	if q.Area != "" {
+		db = db.Where("vod_area = ?", q.Area)
+	}
+	if q.Year != "" {
+		db = db.Where("vod_year = ?", q.Year)
+	}
+	if q.Lang != "" {
+		db = db.Where("vod_lang = ?", q.Lang)
+	}
+	if q.HasPlay == 1 {
+		db = db.Where("vod_play_url != ''")
+	} else if q.HasPlay == 2 {
+		db = db.Where("(vod_play_url = '' OR vod_play_url IS NULL)")
+	}
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, nil, err
 	}
+	order := "vod_id DESC"
+	switch q.Sort {
+	case "hits":
+		order = "vod_hits DESC, vod_id DESC"
+	case "score":
+		order = "vod_score DESC, vod_id DESC"
+	case "time":
+		order = "vod_time_add DESC, vod_id DESC"
+	}
 	var list []model.Vod
-	if err := db.Order("vod_id DESC").Offset((q.Page - 1) * q.PageSize).
+	if err := db.Order(order).Offset((q.Page - 1) * q.PageSize).
 		Limit(q.PageSize).Find(&list).Error; err != nil {
 		return nil, nil, err
 	}
-	pageCount := int((total + int64(q.PageSize) - 1) / int64(q.PageSize))
-	if pageCount == 0 {
-		pageCount = 1
+	return buildPageData(q.Page, q.PageSize, total), list, nil
+}
+
+// VodFilterOptions 视频筛选选项(地区/年份/语言, 从数据去重并清洗脏值)
+func (s *AdminService) VodFilterOptions() (map[string][]string, error) {
+	getList := func(col string) []string {
+		var rows []string
+		s.db.Model(&model.Vod{}).
+			Where(col + " != ''").
+			Distinct(col).
+			Order(col + " ASC").
+			Limit(200).
+			Pluck(col, &rows)
+		return rows
 	}
-	return &PageData{Page: q.Page, PageCount: pageCount, Total: total, PageSize: q.PageSize}, list, nil
+	// 清洗: 地区/语言去掉多值拼接、超长与错位脏数据(纯数字/含反引号)
+	clean := func(in []string, maxLen int) []string {
+		out := make([]string, 0, len(in))
+		for _, v := range in {
+			v = strings.TrimSpace(v)
+			if v == "" || len([]rune(v)) > maxLen || strings.ContainsAny(v, ",、/ `\"'") {
+				continue
+			}
+			if _, err := strconv.Atoi(v); err == nil {
+				continue // 纯数字是错位数据
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	// 年份: 仅保留 1900-2035 的 4 位数字
+	years := make([]string, 0, 50)
+	seen := map[string]bool{}
+	for _, y := range getList("vod_year") {
+		if n, err := strconv.Atoi(strings.TrimSpace(y)); err == nil && n >= 1900 && n <= 2035 && !seen[y] {
+			years = append(years, y)
+			seen[y] = true
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(years)))
+	return map[string][]string{
+		"areas": clean(getList("vod_area"), 8),
+		"years": years,
+		"langs": clean(getList("vod_lang"), 10),
+	}, nil
 }
 
 // GetVod 视频详情(管理端)
@@ -416,28 +505,51 @@ func (s *AdminService) SaveVod(v *model.Vod) error {
 	now := time.Now().Unix()
 	if v.VodID > 0 {
 		v.VodTime = now
-		// Select 强制更新含零值字段(如 vod_status=0 待审), 不覆盖 vod_hits* 等统计列
-		return s.db.Model(v).
-			Select("TypeID", "TypeID1", "GroupID", "VodName", "VodSub", "VodEn", "VodStatus",
-				"VodLetter", "VodColor", "VodTag", "VodClass", "VodPic", "VodPicThumb", "VodPicSlide",
-				"VodActor", "VodDirector", "VodWriter", "VodBlurb", "VodRemarks", "VodArea", "VodLang",
-				"VodYear", "VodVersion", "VodState", "VodTotal", "VodSerial", "VodIsend", "VodPoints",
-				"VodUp", "VodDown", "VodScore", "VodDoubanID", "VodContent",
-				"VodPlayFrom", "VodPlayServer", "VodPlayNote", "VodPlayURL",
-				"VodDownFrom", "VodDownURL", "VodTimeAdd", "VodTime").
-			Updates(v).Error
+		// 使用 Updates(map) 确保所有字段(含零值)都能更新
+		err := s.db.Model(&model.Vod{}).Where("vod_id = ?", v.VodID).
+			Updates(map[string]interface{}{
+				"type_id": v.TypeID, "type_id_1": v.TypeID1, "group_id": v.GroupID,
+				"vod_name": v.VodName, "vod_sub": v.VodSub, "vod_en": v.VodEn,
+				"vod_status": v.VodStatus, "vod_letter": v.VodLetter, "vod_color": v.VodColor,
+				"vod_tag": v.VodTag, "vod_class": v.VodClass,
+				"vod_pic": v.VodPic, "vod_pic_thumb": v.VodPicThumb, "vod_pic_slide": v.VodPicSlide,
+				"vod_actor": v.VodActor, "vod_director": v.VodDirector, "vod_writer": v.VodWriter,
+				"vod_blurb": v.VodBlurb, "vod_remarks": v.VodRemarks,
+				"vod_area": v.VodArea, "vod_lang": v.VodLang, "vod_year": v.VodYear,
+				"vod_version": v.VodVersion, "vod_state": v.VodState,
+				"vod_total": v.VodTotal, "vod_serial": v.VodSerial, "vod_isend": v.VodIsend,
+				"vod_points": v.VodPoints, "vod_up": v.VodUp, "vod_down": v.VodDown,
+				"vod_score": v.VodScore, "vod_recommend": v.VodRecommend,
+				"vod_douban_id": v.VodDoubanID, "vod_content": v.VodContent,
+				"vod_play_from": v.VodPlayFrom, "vod_play_server": v.VodPlayServer,
+				"vod_play_note": v.VodPlayNote, "vod_play_url": v.VodPlayURL,
+				"vod_down_from": v.VodDownFrom, "vod_down_url": v.VodDownURL,
+				"vod_time_add": v.VodTimeAdd, "vod_time": v.VodTime,
+			}).Error
+		if err == nil {
+			s.cache.Del("home") // 清除首页缓存
+		}
+		return err
 	}
 	v.VodTime = now
 	v.VodTimeAdd = now
 	if v.VodStatus == 0 {
 		v.VodStatus = 1
 	}
-	return s.db.Create(v).Error
+	err := s.db.Create(v).Error
+	if err == nil {
+		s.cache.Del("home") // 清除首页缓存
+	}
+	return err
 }
 
 // DeleteVod 删除视频
 func (s *AdminService) DeleteVod(id int) error {
-	return s.db.Delete(&model.Vod{}, id).Error
+	err := s.db.Delete(&model.Vod{}, id).Error
+	if err == nil {
+		s.cache.Del("home") // 清除首页缓存
+	}
+	return err
 }
 
 // ---------- 采集规则 ----------
@@ -515,16 +627,28 @@ func (s *AdminService) SavePlayer(p *model.Player) error {
 		return errors.New("播放器标识(flag)已存在")
 	}
 	if p.PlayerID > 0 {
-		return s.db.Model(p).
-			Select("PlayerName", "PlayerEn", "PlayerSort", "PlayerStatus", "PlayerFlag", "PlayerType", "PlayerInfo").
+		err := s.db.Model(p).
+			Select("PlayerName", "PlayerSort", "PlayerStatus", "PlayerFlag", "PlayerType", "PlayerInfo").
 			Updates(p).Error
+		if err == nil {
+			model.RefreshPlayerCache()
+		}
+		return err
 	}
-	return s.db.Create(p).Error
+	err := s.db.Create(p).Error
+	if err == nil {
+		model.RefreshPlayerCache()
+	}
+	return err
 }
 
 // DeletePlayer 删除播放器
 func (s *AdminService) DeletePlayer(id int) error {
-	return s.db.Delete(&model.Player{}, id).Error
+	err := s.db.Delete(&model.Player{}, id).Error
+	if err == nil {
+		model.RefreshPlayerCache()
+	}
+	return err
 }
 
 // ---------- 视频批量操作 ----------
@@ -599,4 +723,233 @@ func (s *AdminService) BatchUpdateVods(filter map[string]int, update map[string]
 		s.cache.Del("home")
 	}
 	return res.RowsAffected, nil
+}
+
+// BatchVods 按选中 ID 批量操作视频: delete 删除 / audit 审核 / unaudit 待审 / move 移动分类
+func (s *AdminService) BatchVods(ids []int, action string, typeID int) (int64, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先选择视频")
+	}
+	switch action {
+	case "delete":
+		res := s.db.Where("vod_id IN ?", ids).Delete(&model.Vod{})
+		if res.Error != nil {
+			return 0, res.Error
+		}
+		if res.RowsAffected > 0 {
+			s.cache.Del("home")
+		}
+		return res.RowsAffected, nil
+	case "audit", "unaudit":
+		status := 1
+		if action == "unaudit" {
+			status = 0
+		}
+		res := s.db.Model(&model.Vod{}).Where("vod_id IN ?", ids).Update("vod_status", status)
+		if res.Error != nil {
+			return 0, res.Error
+		}
+		if res.RowsAffected > 0 {
+			s.cache.Del("home")
+		}
+		return res.RowsAffected, nil
+	case "move":
+		if typeID <= 0 {
+			return 0, errors.New("请选择目标分类")
+		}
+		res := s.db.Model(&model.Vod{}).Where("vod_id IN ?", ids).Update("type_id", typeID)
+		if res.Error != nil {
+			return 0, res.Error
+		}
+		if res.RowsAffected > 0 {
+			s.cache.Del("home")
+		}
+		return res.RowsAffected, nil
+	default:
+		return 0, errors.New("不支持的操作")
+	}
+}
+
+// ---------- 演员管理 ----------
+
+// ActorQuery 演员查询参数
+type ActorQuery struct {
+	Keyword  string
+	TypeID   int
+	Status   int // -1=全部 0=待审 1=已审
+	Sex      int // -1=全部 0=女 1=男 2=其他
+	Sort     string
+	Page     int
+	PageSize int
+}
+
+// ListActors 演员列表
+func (s *AdminService) ListActors(q ActorQuery) (*PageData, []model.Actor, error) {
+	if q.Page < 1 {
+		q.Page = 1
+	}
+	if q.PageSize < 1 || q.PageSize > 100 {
+		q.PageSize = 20
+	}
+	db := s.db.Model(&model.Actor{})
+	if q.TypeID > 0 {
+		db = db.Where("type_id = ?", q.TypeID)
+	}
+	if q.Status >= 0 {
+		db = db.Where("actor_status = ?", q.Status)
+	}
+	if q.Sex >= 0 {
+		db = db.Where("actor_sex = ?", q.Sex)
+	}
+	if q.Keyword != "" {
+		kw := "%" + strings.TrimSpace(q.Keyword) + "%"
+		db = db.Where("actor_name LIKE ? OR actor_alias LIKE ?", kw, kw)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, nil, err
+	}
+	order := "actor_id DESC"
+	switch q.Sort {
+	case "hits":
+		order = "actor_hits DESC"
+	case "score":
+		order = "actor_score DESC"
+	case "name":
+		order = "actor_name ASC"
+	case "time":
+		order = "actor_time DESC"
+	}
+	var list []model.Actor
+	offset := (q.Page - 1) * q.PageSize
+	if err := db.Order(order).Offset(offset).Limit(q.PageSize).Find(&list).Error; err != nil {
+		return nil, nil, err
+	}
+	pd := &PageData{
+		Page:     q.Page,
+		PageSize: q.PageSize,
+		Total:    total,
+	}
+	return pd, list, nil
+}
+
+// SaveActor 保存演员
+func (s *AdminService) SaveActor(a *model.Actor) error {
+	if a.ActorName == "" {
+		return errors.New("演员名称不能为空")
+	}
+	if a.ActorID > 0 {
+		return s.db.Save(a).Error
+	}
+	a.ActorTime = time.Now().Unix()
+	a.ActorTimeAdd = time.Now().Unix()
+	return s.db.Create(a).Error
+}
+
+// DeleteActor 删除演员
+func (s *AdminService) DeleteActor(id int) error {
+	return s.db.Delete(&model.Actor{}, id).Error
+}
+
+// ---------- 采集日志 ----------
+
+// ListCollectLogs 采集日志列表
+func (s *AdminService) ListCollectLogs(collectID int, status, action string, page, pageSize int) (*PageData, []model.CollectLog, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 30
+	}
+	db := s.db.Model(&model.CollectLog{})
+	if collectID > 0 {
+		db = db.Where("collect_id = ?", collectID)
+	}
+	if status != "" {
+		db = db.Where("status = ?", status)
+	}
+	if action != "" {
+		db = db.Where("action = ?", action)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, nil, err
+	}
+	var list []model.CollectLog
+	offset := (page - 1) * pageSize
+	if err := db.Order("id DESC").Offset(offset).Limit(pageSize).Find(&list).Error; err != nil {
+		return nil, nil, err
+	}
+	pd := &PageData{
+		Page:     page,
+		PageSize: pageSize,
+		Total:    total,
+	}
+	return pd, list, nil
+}
+
+// ClearCollectLogs 清空采集日志(keepDays>0 时只清 keepDays 天前的)
+func (s *AdminService) ClearCollectLogs(keepDays int) (int64, error) {
+	db := s.db.Model(&model.CollectLog{})
+	if keepDays > 0 {
+		cutoff := time.Now().AddDate(0, 0, -keepDays).Unix()
+		db = db.Where("created_at < ?", cutoff)
+	} else {
+		// GORM 全局删除保护: 不带 WHERE 的 Delete 会报 "WHERE conditions required"
+		db = db.Where("1 = 1")
+	}
+	res := db.Delete(&model.CollectLog{})
+	return res.RowsAffected, res.Error
+}
+
+// ---------- 数据库管理 ----------
+
+// TableInfo 表信息
+type TableInfo struct {
+	Name    string `json:"name"`
+	Rows    int64  `json:"rows"`
+	SizeMB  float64 `json:"size_mb"`
+	Engine  string `json:"engine"`
+}
+
+// ListTables 列出所有表
+func (s *AdminService) ListTables() ([]TableInfo, error) {
+	var rows []struct {
+		Name   string  `gorm:"column:Name"`
+		Engine string  `gorm:"column:Engine"`
+		Rows   int64   `gorm:"column:Rows"`
+		DataMB float64 `gorm:"column:DataMB"`
+	}
+	err := s.db.Raw(`SELECT TABLE_NAME AS Name, ENGINE AS Engine, TABLE_ROWS AS Rows,
+		ROUND(DATA_LENGTH/1024/1024, 2) AS DataMB
+		FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY DATA_LENGTH DESC`).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	list := make([]TableInfo, len(rows))
+	for i, r := range rows {
+		list[i] = TableInfo{Name: r.Name, Rows: r.Rows, SizeMB: r.DataMB, Engine: r.Engine}
+	}
+	return list, nil
+}
+
+// OptimizeTable 优化表
+func (s *AdminService) OptimizeTable(tableName string) error {
+	return s.db.Exec("OPTIMIZE TABLE `" + tableName + "`").Error
+}
+
+// OptimizeAllTables 优化所有表
+func (s *AdminService) OptimizeAllTables() (int, error) {
+	tables, err := s.ListTables()
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, t := range tables {
+		if err := s.OptimizeTable(t.Name); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
 }

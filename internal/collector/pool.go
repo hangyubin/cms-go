@@ -3,7 +3,7 @@ package collector
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -22,11 +22,13 @@ type Job struct {
 // JobResult 单页采集结果
 type JobResult struct {
 	Page        int
-	TotalCount  int   // 接口总条数
-	PageCount   int   // 接口总页数
-	Added       int   // 新增
-	Updated     int   // 更新
-	ItemsCount  int   // 本页条目
+	TotalCount  int      // 接口总条数
+	PageCount   int      // 接口总页数
+	Added       int      // 新增
+	Updated     int      // 更新
+	Skipped     int      // 未绑定本地分类而跳过(不入库)
+	Vods        []VodSaveItem // 本页逐条影片处理明细(苹果CMS式过程日志)
+	ItemsCount  int      // 本页条目
 	Err         error
 }
 
@@ -102,21 +104,23 @@ func (p *Pool) process(ctx context.Context, id int, job Job) JobResult {
 		result.ItemsCount = len(items)
 		result.TotalCount = page.Total
 		result.PageCount = page.PageCount
-		log.Printf("[采集] worker=%d page=%d 测试模式 解析%d条(不入库)", id, job.Page, len(items))
+		slog.Info("采集测试模式", "worker", id, "page", job.Page, "parsed", len(items))
 		return result
 	}
 
-	added, updated, err := p.pipeline.SaveBatch(items, job.BindMap, job.Rule)
+	added, updated, skipped, vods, err := p.pipeline.SaveBatch(items, job.BindMap, job.Rule)
 	if err != nil {
 		result.Err = err
 		return result
 	}
 	result.Added = added
 	result.Updated = updated
+	result.Skipped = skipped
+	result.Vods = vods
 	result.ItemsCount = len(items)
 	result.TotalCount = page.Total
 	result.PageCount = page.PageCount
-	log.Printf("[采集] worker=%d page=%d 解析%d条 新增%d 更新%d", id, job.Page, len(items), added, updated)
+	slog.Info("采集页完成", "worker", id, "page", job.Page, "parsed", len(items), "added", added, "updated", updated, "skipped", skipped)
 	return result
 }
 
