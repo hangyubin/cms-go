@@ -11,6 +11,9 @@ config.yaml
 # 日志
 logs/
 
+# 运行时状态(当前选中的主题标记)
+templates/selected
+
 # 敏感/临时文件
 _tok.txt
 
