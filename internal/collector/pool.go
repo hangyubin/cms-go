@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"iycms/internal/model"
 )
@@ -15,21 +16,24 @@ import (
 type Job struct {
 	Rule    *model.Collect
 	Page    int
-	Hours   int        // 采集范围: 0=全部 24=今日 168=本周 (maccms 标准 h 参数)
+	Hours   int         // 采集范围: 0=全部 24=今日 168=本周 (maccms 标准 h 参数)
 	BindMap map[int]int // 全局分类绑定映射: 远程分类ID -> 本地分类ID(苹果CMS模式)
 }
 
 // JobResult 单页采集结果
 type JobResult struct {
-	Page        int
-	TotalCount  int      // 接口总条数
-	PageCount   int      // 接口总页数
-	Added       int      // 新增
-	Updated     int      // 更新
-	Skipped     int      // 未绑定本地分类而跳过(不入库)
-	Vods        []VodSaveItem // 本页逐条影片处理明细(苹果CMS式过程日志)
-	ItemsCount  int      // 本页条目
-	Err         error
+	Page       int
+	TotalCount int           // 接口总条数
+	PageCount  int           // 接口总页数
+	Added      int           // 新增
+	Updated    int           // 更新
+	Skipped    int           // 未绑定本地分类而跳过(不入库)
+	Vods       []VodSaveItem // 本页逐条影片处理明细(苹果CMS式过程日志)
+	ItemsCount int           // 本页条目
+	URL        string        // 实际请求的资源站 URL(供日志排查)
+	StatusCode int           // HTTP 状态码(0 表示请求未发出/未获取到响应)
+	DurationMs int64         // 本页请求+处理耗时(毫秒)
+	Err        error
 }
 
 // Pool 并发采集 worker 池
@@ -82,12 +86,16 @@ func (p *Pool) process(ctx context.Context, id int, job Job) JobResult {
 	// 防止 panic 导致 worker 退出
 	defer func() {
 		if r := recover(); r != nil {
-			result.Err = fmt.Errorf("worker %d panic: %v", id, r)
+			result.Err = fmt.Errorf("worker %d 异常: %v", id, r)
 		}
 	}()
 
 	url := buildRuleURL(job.Rule, job.Page, job.Hours)
-	body, err := p.fetcher.Get(ctx, url)
+	result.URL = url
+	start := time.Now()
+	body, status, err := p.fetcher.Get(ctx, url)
+	result.StatusCode = status
+	result.DurationMs = time.Since(start).Milliseconds()
 	if err != nil {
 		result.Err = err
 		return result
@@ -135,7 +143,7 @@ type RemoteType struct {
 // 若资源站不支持 ac=list(未返回分类), 则回退为翻页聚合(videolist 的 tid/type 字段去重)。
 func (p *Pool) FetchRemoteTypes(ctx context.Context, rule *model.Collect) ([]RemoteType, error) {
 	// 1. 优先用 ac=list 一次获取全部分类
-	body, err := p.fetcher.Get(ctx, buildListURL(rule))
+	body, _, err := p.fetcher.Get(ctx, buildListURL(rule))
 	if err == nil {
 		if types, perr := ParseTypes(body, rule.CollectType); perr == nil && len(types) > 0 {
 			return types, nil
@@ -151,7 +159,7 @@ func (p *Pool) fetchTypesByPaging(ctx context.Context, rule *model.Collect) ([]R
 	const maxPages = 50
 	seen := map[string]RemoteType{}
 	for pg := 1; pg <= maxPages; pg++ {
-		body, err := p.fetcher.Get(ctx, buildRuleURL(rule, pg, 0))
+		body, _, err := p.fetcher.Get(ctx, buildRuleURL(rule, pg, 0))
 		if err != nil {
 			if len(seen) > 0 {
 				break

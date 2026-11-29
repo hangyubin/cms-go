@@ -150,45 +150,50 @@ func skipItems(items []VodRaw) []VodSaveItem {
 	return out
 }
 
-// updateVod 按 map 强制更新(含零值), 避免结构体 Updates 跳过空字段导致旧值残留
+// updateVod 只更新采集来源字段, 按 map 强制写入(含零值), 避免结构体 Updates 跳过空字段导致旧值残留。
+// 不更新的字段(保留后台手工编辑与运营统计):
+//   - 手工编辑: vod_status(上下架/审核)、vod_color、vod_tag、vod_recommend、vod_points、
+//     group_id、vod_play_note、vod_plot / vod_plot_name / vod_plot_detail
+//   - 运营统计(由前台播放/投票维护, 采集不得覆盖): vod_hits*、vod_up、vod_down、
+//     vod_time_hits、vod_time_make
+//
+// 新增记录走 Create, 上述字段在 vodFromRaw 中为零值, 由 DB 默认值兜底, 不受影响。
 func (p *Pipeline) updateVod(v *model.Vod) error {
 	return p.db.Model(v).Updates(map[string]interface{}{
-		"type_id":        v.TypeID,
-		"type_id_1":      v.TypeID1,
-		"vod_name":       v.VodName,
-		"vod_sub":        v.VodSub,
-		"vod_en":         v.VodEn,
-		"vod_status":     v.VodStatus,
-		"vod_letter":     v.VodLetter,
-		"vod_class":      v.VodClass,
-		"vod_pic":        v.VodPic,
-		"vod_pic_thumb":  v.VodPicThumb,
-		"vod_pic_slide":  v.VodPicSlide,
-		"vod_actor":      v.VodActor,
-		"vod_director":   v.VodDirector,
-		"vod_writer":     v.VodWriter,
-		"vod_blurb":      v.VodBlurb,
-		"vod_remarks":    v.VodRemarks,
-		"vod_area":       v.VodArea,
-		"vod_lang":       v.VodLang,
-		"vod_year":       v.VodYear,
-		"vod_version":    v.VodVersion,
-		"vod_state":      v.VodState,
-		"vod_content":    v.VodContent,
-		"vod_play_from":  v.VodPlayFrom,
-		"vod_play_url":   v.VodPlayURL,
+		"type_id":         v.TypeID,
+		"type_id_1":       v.TypeID1,
+		"vod_name":        v.VodName,
+		"vod_sub":         v.VodSub,
+		"vod_en":          v.VodEn,
+		"vod_letter":      v.VodLetter,
+		"vod_class":       v.VodClass,
+		"vod_pic":         v.VodPic,
+		"vod_pic_thumb":   v.VodPicThumb,
+		"vod_pic_slide":   v.VodPicSlide,
+		"vod_actor":       v.VodActor,
+		"vod_director":    v.VodDirector,
+		"vod_writer":      v.VodWriter,
+		"vod_blurb":       v.VodBlurb,
+		"vod_remarks":     v.VodRemarks,
+		"vod_area":        v.VodArea,
+		"vod_lang":        v.VodLang,
+		"vod_year":        v.VodYear,
+		"vod_version":     v.VodVersion,
+		"vod_state":       v.VodState,
+		"vod_content":     v.VodContent,
+		"vod_play_from":   v.VodPlayFrom,
+		"vod_play_url":    v.VodPlayURL,
 		"vod_play_server": v.VodPlayServer,
-		"vod_play_note":  v.VodPlayNote,
-		"vod_down_from":  v.VodDownFrom,
-		"vod_down_url":   v.VodDownURL,
-		"vod_douban_id":  v.VodDoubanID,
-		"vod_score":      v.VodScore,
-		"vod_score_all":  v.VodScoreAll,
-		"vod_score_num":  v.VodScoreNum,
-		"vod_serial":     v.VodSerial,
-		"vod_isend":      v.VodIsend,
-		"vod_total":      v.VodTotal,
-		"vod_time":       v.VodTime,
+		"vod_down_from":   v.VodDownFrom,
+		"vod_down_url":    v.VodDownURL,
+		"vod_douban_id":   v.VodDoubanID,
+		"vod_score":       v.VodScore,
+		"vod_score_all":   v.VodScoreAll,
+		"vod_score_num":   v.VodScoreNum,
+		"vod_serial":      v.VodSerial,
+		"vod_isend":       v.VodIsend,
+		"vod_total":       v.VodTotal,
+		"vod_time":        v.VodTime,
 	}).Error
 }
 
@@ -346,6 +351,7 @@ func passYearFilter(year, filter string) bool {
 //   - filterFrom 为空: 默认只保留 m3u8 线路(过滤非 m3u8 点播直链, 避免无法播放)
 //   - filterFrom 为 "*": 不过滤, 保留全部播放源
 //   - 否则: 仅保留 filterFrom 中指定的 flag(逗号分隔)
+//
 // 返回 (过滤后的条目, 是否保留); 过滤后无播放源则丢弃
 func filterPlayFrom(it VodRaw, filterFrom string) (VodRaw, bool) {
 	filterFrom = strings.TrimSpace(filterFrom)
@@ -445,23 +451,37 @@ func (p *Pipeline) findExists(vods []*model.Vod) map[string]*model.Vod {
 	if len(vods) == 0 {
 		return result
 	}
-	// 分批查询, 每批 200 条
-	batch := 200
-	for i := 0; i < len(vods); i += batch {
-		end := i + batch
-		if end > len(vods) {
-			end = len(vods)
+	// 先按匹配键去重, 再按 type_id 分组查询: 避免三个 IN 列表的笛卡尔积扫描
+	// (type_id IN ... AND vod_name IN ... AND vod_year IN ... 会匹配任意组合,
+	//  既放大扫描行数, 也可能返回键不匹配的行; 改为 type_id = ? 后, 笛卡尔积被限制在单个分类内, 大幅缩小范围)。
+	seen := map[string]struct{}{}
+	byType := map[int][]*model.Vod{}
+	for _, v := range vods {
+		key := fmt.Sprintf("%d|%s|%s", v.TypeID, v.VodName, v.VodYear)
+		if _, ok := seen[key]; ok {
+			continue
 		}
-		part := vods[i:end]
-		var found []model.Vod
-		p.db.Where("type_id IN ? AND vod_name IN ? AND vod_year IN ?",
-			idsOf(part), namesOf(part), yearsOf(part)).
-			Select("vod_id, type_id, vod_name, vod_year, vod_time_add, vod_play_from, vod_play_url, vod_play_server, vod_play_note").
-			Find(&found)
-		for idx := range found {
-			f := found[idx]
-			key := fmt.Sprintf("%d|%s|%s", f.TypeID, f.VodName, f.VodYear)
-			result[key] = &f
+		seen[key] = struct{}{}
+		byType[v.TypeID] = append(byType[v.TypeID], v)
+	}
+	const batch = 200 // 单分类内分批, 避免 name/year 列表过长导致 SQL 过大
+	for tid, list := range byType {
+		for i := 0; i < len(list); i += batch {
+			end := i + batch
+			if end > len(list) {
+				end = len(list)
+			}
+			part := list[i:end]
+			var found []model.Vod
+			p.db.Where("type_id = ? AND vod_name IN ? AND vod_year IN ?",
+				tid, namesOf(part), yearsOf(part)).
+				Select("vod_id, type_id, vod_name, vod_year, vod_time_add, vod_play_from, vod_play_url, vod_play_server, vod_play_note").
+				Find(&found)
+			for idx := range found {
+				f := found[idx]
+				key := fmt.Sprintf("%d|%s|%s", f.TypeID, f.VodName, f.VodYear)
+				result[key] = &f
+			}
 		}
 	}
 	return result
@@ -472,36 +492,36 @@ func (p *Pipeline) findExists(vods []*model.Vod) map[string]*model.Vod {
 func vodFromRaw(r *VodRaw, typeID, parentID int) *model.Vod {
 	now := time.Now().Unix()
 	v := &model.Vod{
-		TypeID:      typeID,
-		TypeID1:     parentID,
-		VodName:     r.VodName,
-		VodSub:      r.VodSub,
-		VodEn:       r.VodEn,
-		VodStatus:   1,
-		VodLetter:   letterOf(r.VodName),
-		VodClass:    r.Class,
-		VodPic:      r.Pic,
-		VodPicThumb: r.PicThumb,
-		VodPicSlide: r.PicSlide,
-		VodActor:    r.Actor,
-		VodDirector: r.Director,
-		VodWriter:   r.Writer,
-		VodBlurb:    r.Blurb,
-		VodRemarks:  r.Remarks,
-		VodArea:     r.Area,
-		VodLang:     r.Lang,
-		VodYear:     r.Year,
-		VodVersion:  r.Version,
-		VodState:    r.State,
-		VodContent:  r.Content,
-		VodPlayFrom: r.PlayFrom,
-		VodPlayURL:  r.PlayURL,
+		TypeID:        typeID,
+		TypeID1:       parentID,
+		VodName:       r.VodName,
+		VodSub:        r.VodSub,
+		VodEn:         r.VodEn,
+		VodStatus:     1,
+		VodLetter:     letterOf(r.VodName),
+		VodClass:      r.Class,
+		VodPic:        r.Pic,
+		VodPicThumb:   r.PicThumb,
+		VodPicSlide:   r.PicSlide,
+		VodActor:      r.Actor,
+		VodDirector:   r.Director,
+		VodWriter:     r.Writer,
+		VodBlurb:      r.Blurb,
+		VodRemarks:    r.Remarks,
+		VodArea:       r.Area,
+		VodLang:       r.Lang,
+		VodYear:       r.Year,
+		VodVersion:    r.Version,
+		VodState:      r.State,
+		VodContent:    r.Content,
+		VodPlayFrom:   r.PlayFrom,
+		VodPlayURL:    r.PlayURL,
 		VodPlayServer: rebuildServer(r.PlayFrom),
-		VodDownFrom: r.DownFrom,
-		VodDownURL:  r.DownURL,
-		VodDoubanID: r.DoubanID,
-		VodTime:     now,
-		VodTimeAdd:  now,
+		VodDownFrom:   r.DownFrom,
+		VodDownURL:    r.DownURL,
+		VodDoubanID:   r.DoubanID,
+		VodTime:       now,
+		VodTimeAdd:    now,
 	}
 	// 评分兼容浮点(如 "8.5"), 四舍五入存整数
 	if f, err := strconv.ParseFloat(strings.TrimSpace(r.Score), 64); err == nil && f > 0 {
@@ -625,14 +645,6 @@ func fallbackDesc(r *VodRaw) string {
 	return b.String()
 }
 
-func idsOf(vods []*model.Vod) []int {
-	out := make([]int, 0, len(vods))
-	for _, v := range vods {
-		out = append(out, v.TypeID)
-	}
-	return out
-}
-
 func namesOf(vods []*model.Vod) []string {
 	out := make([]string, 0, len(vods))
 	for _, v := range vods {
@@ -667,4 +679,3 @@ func letterOf(name string) string {
 	}
 	return "0"
 }
-

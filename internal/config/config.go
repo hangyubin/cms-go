@@ -13,7 +13,6 @@ type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	DB      DBConfig      `yaml:"db"`
 	Collect CollectConfig `yaml:"collect"`
-	Cache   CacheConfig   `yaml:"cache"`
 
 	// TemplateDir 前台主题模板目录(绝对或相对路径, 如 templates/mxone)。
 	// 为空时自动检测项目根下 templates/mxone 目录, 都不存在则使用编译内置模板(单文件模式)。
@@ -32,8 +31,6 @@ type ServerConfig struct {
 	SiteLogo     string `yaml:"site_logo"`
 	SiteKeywords string `yaml:"site_keywords"`
 	SiteDesc     string `yaml:"site_desc"`
-	// CacheType 已废弃, 保留字段仅为旧 config.yaml 兼容解析, 实际使用 Cache.Type
-	CacheType    string `yaml:"cache_type"`
 	CORSOrigins  string `yaml:"cors_origins"` // CORS 允许的来源域名, 逗号分隔(如 "https://a.com,https://b.com")
 }
 
@@ -48,17 +45,11 @@ type DBConfig struct {
 }
 
 type CollectConfig struct {
-	WorkerCount int `yaml:"worker_count"`  // 并发 worker 数
-	PageSize    int `yaml:"page_size"`     // 每次请求页大小
-	MaxPages    int `yaml:"max_pages"`     // 单任务最大采集页数, 0 不限制
-	TimeoutSec  int `yaml:"timeout_sec"`   // 单请求超时秒数
-	IntervalMs int `yaml:"interval_ms"`   // 两次请求的固定间隔毫秒数(如 500 = 每 500ms 一个请求)
-	RetryCount  int `yaml:"retry_count"`   // 失败重试次数
-	SyncPics    bool `yaml:"sync_pics"`    // 是否同步图片到本地
-}
-
-type CacheConfig struct {
-	Type string `yaml:"type"` // memory / file
+	WorkerCount int `yaml:"worker_count"` // 并发 worker 数
+	MaxPages    int `yaml:"max_pages"`    // 单任务最大采集页数, 0 不限制
+	TimeoutSec  int `yaml:"timeout_sec"`  // 单请求超时秒数
+	IntervalMs  int `yaml:"interval_ms"`  // 两次请求的固定间隔毫秒数(如 500 = 每 500ms 一个请求)
+	RetryCount  int `yaml:"retry_count"`  // 失败重试次数
 }
 
 // Default 内置默认配置 —— 单文件模式, 无需任何外部文件即可启动
@@ -84,14 +75,11 @@ func Default() *Config {
 		},
 		Collect: CollectConfig{
 			WorkerCount: 10,
-			PageSize:    20,
 			MaxPages:    0,
 			TimeoutSec:  30,
-			IntervalMs: 500,
+			IntervalMs:  500,
 			RetryCount:  2,
-			SyncPics:    false,
 		},
-		Cache: CacheConfig{}, // setDefaults 会填充默认值
 	}
 }
 
@@ -136,13 +124,6 @@ func (c *Config) setDefaults() {
 	if c.Server.SiteDesc == "" {
 		c.Server.SiteDesc = def.Server.SiteDesc
 	}
-	// 兼容旧配置: 若 server.cache_type 有值但 cache.type 未设置, 则迁移
-	if c.Cache.Type == "" && c.Server.CacheType != "" {
-		c.Cache.Type = c.Server.CacheType
-	}
-	if c.Cache.Type == "" {
-		c.Cache.Type = "memory"
-	}
 	if c.DB.Host == "" {
 		c.DB.Host = def.DB.Host
 	}
@@ -166,9 +147,6 @@ func (c *Config) setDefaults() {
 	}
 	if c.Collect.WorkerCount == 0 {
 		c.Collect.WorkerCount = def.Collect.WorkerCount
-	}
-	if c.Collect.PageSize == 0 {
-		c.Collect.PageSize = def.Collect.PageSize
 	}
 	if c.Collect.MaxPages < 0 {
 		c.Collect.MaxPages = 0
@@ -234,8 +212,12 @@ func (c *Config) applyEnv() {
 			c.Collect.WorkerCount = n
 		}
 	}
-	if v := os.Getenv("IYCMS_INTERVAL_MS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+	intervalMs := os.Getenv("IYCMS_COLLECT_INTERVAL_MS")
+	if intervalMs == "" {
+		intervalMs = os.Getenv("IYCMS_INTERVAL_MS") // 兼容旧环境变量名
+	}
+	if intervalMs != "" {
+		if n, err := strconv.Atoi(intervalMs); err == nil && n > 0 {
 			c.Collect.IntervalMs = n
 		}
 	}

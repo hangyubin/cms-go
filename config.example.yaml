@@ -22,12 +22,7 @@ db:
 
 collect:
   worker_count: 10      # 并发采集 worker 数(固定间隔模式下请求严格串行, worker 数不影响请求速率)
-  page_size: 20         # 采集接口单页条数
   max_pages: 0          # 单任务最大页数, 0 表示不限
   timeout_sec: 30
-  interval_ms: 500      # 两次请求的固定间隔毫秒数(500 = 每秒2次请求, 实测不触发429的最快值)
+  interval_ms: 500      # 两次请求的固定间隔毫秒数(500 = 每秒约 2 次请求)
   retry_count: 3
-  sync_pics: false
-
-cache:
-  type: "memory"        # memory / file

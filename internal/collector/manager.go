@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -22,8 +24,23 @@ type RunningTask struct {
 	BindMap map[int]int // 全局分类绑定映射(远程分类ID -> 本地分类ID)
 	Action  string      // 触发方式: manual/timer_trigger/resume/retry(日志动作标识)
 	Skipped int         // 因未绑定本地分类而跳过的条目数(不入库)
-	Cancel  context.CancelFunc
-	ctx     context.Context
+	// 本任务累计采集结果(由 runLoop 单协程累加, 无需加锁), 替代按时间窗口反查 vod 表,
+	// 避免多规则并发时窗口重叠导致的统计误计。
+	Added     int
+	Updated   int
+	typeStats map[string]*typeAcc // 分类名 -> 新增/更新数
+	newNames  []string            // 新增影片名示例(最多 50)
+	Cancel    context.CancelFunc
+	ctx       context.Context
+	done      chan struct{} // 任务结束时关闭, 供 WatchTask 可靠等待
+	statusMu  sync.Mutex
+	finalStat string // 结束状态: finished/failed/stopped
+}
+
+// typeAcc 单分类采集计数(运行期累加)
+type typeAcc struct {
+	Added   int64
+	Updated int64
 }
 
 // Manager 采集任务管理器
@@ -144,12 +161,15 @@ func (m *Manager) startTask(collectID, hours, startPage int, action string) (*mo
 
 	ctx, cancel := context.WithCancel(context.Background())
 	rt := &RunningTask{
-		Task:    task,
-		Rule:    &rule,
-		BindMap: bindMap,
-		Action:  action,
-		Cancel:  cancel,
-		ctx:     ctx,
+		Task:      task,
+		Rule:      &rule,
+		BindMap:   bindMap,
+		Action:    action,
+		Cancel:    cancel,
+		ctx:       ctx,
+		done:      make(chan struct{}),
+		typeStats: map[string]*typeAcc{},
+		newNames:  make([]string, 0, 50),
 	}
 	m.mu.Lock()
 	m.tasks[task.ID] = rt
@@ -171,7 +191,24 @@ func ModeLabel(hours int) string {
 	return "全部"
 }
 
+// collectLogRetentionDays 采集日志自动保留天数, 超过即清理, 防止日志表无限增长
+const collectLogRetentionDays = 30
+
+// truncUTF8 按字节数安全截断: 截断点落在多字节字符中间时回退到上一个完整字符边界,
+// 避免产生非法 UTF-8 字节序列导致 "Data too long" / "Incorrect string value" 报错。
+func truncUTF8(s string, n int) string {
+	if n <= 0 || len(s) <= n {
+		return s
+	}
+	cut := s[:n]
+	for len(cut) > 0 && !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut
+}
+
 // WriteLog 写入采集日志(定时/手动/重试/续采共用)
+// 自动按列宽截断 rule_name/message, 避免超长文案导致写入失败; 并在写入汇总日志时清理过期日志。
 func (m *Manager) WriteLog(collectID int, ruleName, action, status, message string, detail interface{}) {
 	detailJSON := ""
 	if detail != nil {
@@ -181,45 +218,74 @@ func (m *Manager) WriteLog(collectID int, ruleName, action, status, message stri
 	}
 	log := &model.CollectLog{
 		CollectID: collectID,
-		RuleName:  ruleName,
+		RuleName:  truncUTF8(ruleName, 60),
 		Action:    action,
 		Status:    status,
-		Message:   message,
+		Message:   truncUTF8(message, 255),
 		Detail:    detailJSON,
 		CreatedAt: time.Now().Unix(),
 	}
 	if err := m.db.Create(log).Error; err != nil {
 		slog.Error("写入采集日志失败", "err", err)
+		return
+	}
+	// 汇总/结果日志写入后触发一次过期清理(过程日志 running 不触发, 避免每页都跑 DELETE)
+	if status != "running" {
+		m.pruneLogs()
 	}
 }
 
-// WatchTask 监控采集任务直到结束(或记录被清理), 通过回调通知最终结果
-// 结果日志已由 runLoop 在任务结束时写入, 此处仅用于调度器的重试标记等
+// pruneLogs 删除超过保留期的采集日志(created_at 有索引, 清理成本低)
+func (m *Manager) pruneLogs() {
+	cutoff := time.Now().Add(-collectLogRetentionDays * 24 * time.Hour).Unix()
+	if err := m.db.Where("created_at < ?", cutoff).Delete(&model.CollectLog{}).Error; err != nil {
+		slog.Warn("清理过期采集日志失败", "err", err)
+	}
+}
+
+// WatchTask 监控采集任务直到结束, 通过回调通知最终结果("success"/"fail")。
+// 优先等待 runLoop 在内存中关闭的 done 信号(可靠); 仅当任务已不在内存时回退查库。
+// 结果日志已由 runLoop 在任务结束时写入, 此处仅用于调度器的重试标记等。
 func (m *Manager) WatchTask(taskID int, done func(status string)) {
-	for {
-		time.Sleep(5 * time.Second)
-		task, err := m.Progress(taskID)
-		if err != nil {
-			// 任务记录已被清理(完成自动删除), 视为成功
-			if done != nil {
-				done("success")
-			}
-			return
+	notify := func(s string) {
+		if done != nil {
+			done(s)
 		}
-		if task.Status == "running" {
-			continue // 仍在运行, 继续等待
-		}
-		if task.Status == "finished" {
-			if done != nil {
-				done("success")
-			}
+	}
+
+	// 优先等待内存结束信号: 比轮询 DB 可靠 —— finished 任务结束后会被自动删除,
+	// 同规则更新的中断任务记录也可能被清理, 单纯轮询会把失败误判为成功。
+	m.mu.Lock()
+	rt, ok := m.tasks[taskID]
+	m.mu.Unlock()
+	if ok {
+		<-rt.done
+		rt.statusMu.Lock()
+		stat := rt.finalStat
+		rt.statusMu.Unlock()
+		if stat == "finished" {
+			notify("success")
 		} else {
-			if done != nil {
-				done("fail")
-			}
+			notify("fail")
 		}
 		return
 	}
+
+	// 回退: 任务已不在内存(可能在 WatchTask 调用前就结束并被清理)。
+	// 有限轮询等待落库, 避免在 runLoop 保存最终状态前的毫秒级间隙读到陈旧的 running。
+	for i := 0; i < 20; i++ {
+		task, err := m.Progress(taskID)
+		if err != nil || task.Status == "finished" {
+			notify("success") // 记录已清理(完成自动删除)或标记完成
+			return
+		}
+		if task.Status != "running" {
+			notify("fail") // stopped/failed
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	notify("fail") // 超时仍 running, 视为异常
 }
 
 // writeTaskLog 任务结束时写结果日志(含分类统计与新增影片)
@@ -229,12 +295,20 @@ func (m *Manager) writeTaskLog(rt *RunningTask) {
 		return
 	}
 	duration := time.Since(time.Unix(t.StartTime, 0)).Seconds()
-	stats, newNames, totalAdded, totalUpdated := m.collectStats(t)
-	// 完成页数: 正常完成=总页数; 被停止/失败=实际采集到的页数(CurrentPage)
+
+	// 完成页数: 优先用接口总页数; 接口未返回总页数时, 用实际采集到的页码(CurrentPage)兜底,
+	// 避免日志显示 "0 页"。
 	donePages := t.TotalPages
-	if t.Status != "finished" {
+	if donePages == 0 {
 		donePages = t.CurrentPage
 	}
+
+	// 统计数据来自本任务运行期累加(rt.Added/Updated/typeStats/newNames), 不反查 vod 表时间窗口,
+	// 避免多规则并发采集时窗口重叠导致的误计。
+	totalAdded := int64(rt.Added)
+	totalUpdated := int64(rt.Updated)
+	stats := m.buildTypeStats(rt.typeStats)
+
 	detail := map[string]interface{}{
 		"task_id":    t.ID,
 		"pages":      donePages,
@@ -247,13 +321,13 @@ func (m *Manager) writeTaskLog(rt *RunningTask) {
 		"added":      totalAdded,
 		"updated":    totalUpdated,
 		"types":      stats,
-		"new_names":  newNames,
+		"new_names":  rt.newNames,
 	}
 	switch t.Status {
 	case "finished":
 		m.WriteLog(t.CollectID, t.CollectName, rt.Action, "success",
 			fmt.Sprintf("采集完成: %d页, 新增%d部, 更新%d部, 跳过%d条, 失败%d条, 耗时%.1f秒",
-				t.TotalPages, totalAdded, totalUpdated, rt.Skipped, t.FailCount, duration), detail)
+				donePages, totalAdded, totalUpdated, rt.Skipped, t.FailCount, duration), detail)
 	case "stopped":
 		m.WriteLog(t.CollectID, t.CollectName, rt.Action, "stopped",
 			fmt.Sprintf("采集被停止: 已完成%d页, 新增%d部, 更新%d部, 跳过%d条, 失败%d条, 耗时%.1f秒",
@@ -264,8 +338,7 @@ func (m *Manager) writeTaskLog(rt *RunningTask) {
 	}
 }
 
-// typeStat 分类采集统计
-// (WatchTask 结束时按任务时间窗口从 vod 表反查, 供日志记录)
+// typeStat 分类采集统计(写入日志 detail, 供后台展示)
 type typeStat struct {
 	TypeID   int    `json:"type_id"`
 	TypeName string `json:"type_name"`
@@ -273,48 +346,23 @@ type typeStat struct {
 	Updated  int64  `json:"updated"`
 }
 
-// collectStats 统计本次任务采集的分类分布与新增影片
-// 以任务起止时间为窗口: 新增=vod_time_add 在窗口内, 更新=vod_time 在窗口内且 vod_time_add 更早
-// 返回 (分类统计, 新增影片名示例, 新增总数, 更新总数)
-func (m *Manager) collectStats(task *model.CollectTask) ([]typeStat, []string, int64, int64) {
-	start := task.StartTime
-	end := task.EndTime
-	if end == 0 {
-		end = time.Now().Unix()
+// buildTypeStats 由运行期累加的分类计数构建日志统计, 并补查 type_id(供前端展示)
+func (m *Manager) buildTypeStats(acc map[string]*typeAcc) []typeStat {
+	stats := []typeStat{}
+	if len(acc) == 0 {
+		return stats
 	}
-	var rows []struct {
-		TypeID  int
-		Added   int64
-		Updated int64
-	}
-	m.db.Model(&model.Vod{}).
-		Select(`type_id,
-			SUM(CASE WHEN vod_time_add BETWEEN ? AND ? THEN 1 ELSE 0 END) AS added,
-			SUM(CASE WHEN vod_time_add < ? AND vod_time BETWEEN ? AND ? THEN 1 ELSE 0 END) AS updated`,
-			start, end, start, start, end).
-		Where("vod_time BETWEEN ? AND ?", start, end).
-		Group("type_id").Scan(&rows)
-
-	// 分类名映射
 	var types []model.Type
 	m.db.Select("type_id, type_name").Find(&types)
-	nameMap := make(map[int]string, len(types))
+	nameToID := make(map[string]int, len(types))
 	for _, t := range types {
-		nameMap[t.TypeID] = t.TypeName
+		nameToID[t.TypeName] = t.TypeID
 	}
-	stats := make([]typeStat, 0, len(rows))
-	var totalAdded, totalUpdated int64
-	for _, r := range rows {
-		stats = append(stats, typeStat{TypeID: r.TypeID, TypeName: nameMap[r.TypeID], Added: r.Added, Updated: r.Updated})
-		totalAdded += r.Added
-		totalUpdated += r.Updated
+	for name, a := range acc {
+		stats = append(stats, typeStat{TypeID: nameToID[name], TypeName: name, Added: a.Added, Updated: a.Updated})
 	}
-	// 新增影片名示例(最多 50 部)
-	names := make([]string, 0)
-	m.db.Model(&model.Vod{}).
-		Where("vod_time_add BETWEEN ? AND ?", start, end).
-		Order("vod_id ASC").Limit(50).Pluck("vod_name", &names)
-	return stats, names, totalAdded, totalUpdated
+	sort.Slice(stats, func(i, j int) bool { return stats[i].TypeName < stats[j].TypeName })
+	return stats
 }
 
 // ClearFinished 清空已结束的采集任务记录(运行中的保留)
@@ -515,6 +563,11 @@ func (m *Manager) runLoop(rt *RunningTask) {
 		if rt.Task.Status == "running" {
 			rt.Task.Status = "stopped"
 		}
+		// 记录最终状态并关闭结束信号: 必须在删除内存任务前完成, WatchTask 据此可靠感知结束
+		rt.statusMu.Lock()
+		rt.finalStat = rt.Task.Status
+		rt.statusMu.Unlock()
+		close(rt.done)
 		m.mu.Lock()
 		delete(m.tasks, rt.Task.ID)
 		m.mu.Unlock()
@@ -532,25 +585,30 @@ func (m *Manager) runLoop(rt *RunningTask) {
 			Delete(&model.CollectTask{}).Error; err != nil {
 			slog.Warn("清理旧中断任务记录失败", "err", err)
 		}
-		// 任务结束时写结果日志(含分类统计与新增影片, 数据源为 vod 表, 不依赖任务记录)
+		// 任务结束时写结果日志(统计数据来自本任务运行期累加, 不依赖任务记录是否被清理)
 		m.writeTaskLog(rt)
 	}()
 	go m.pool.Run(rt.ctx, jobs, results)
 
 	window := m.pool.Workers()
-	page := 1     // 下一个待提交页码
+	page := 1 // 下一个待提交页码
 	if rt.Task.StartPage > 1 {
 		page = rt.Task.StartPage // 从中断处继续
 	}
 	inFlight := 0 // 已提交未返回的页数
 	donePages := 0
-	pageCount := 0  // 已知总页数(0=未知, 等第一页结果)
-	noMore := false // 不再提交新页
+	pageCount := 0   // 已知总页数(0=未知, 等第一页结果)
+	noMore := false  // 不再提交新页
 	consecFails := 0 // 连续失败页计数(网络/DNS 故障时自动中止, 避免无意义请求翻完剩余页)
 
 	for {
 		// 尽量填满滑动窗口
 		for !noMore && inFlight < window {
+			// 尚未获知接口总页数时, 只保持 1 页在途探测: 避免在途页超出真实总页数造成重复抓取
+			// (部分资源站对超界页码仍返回最后一页数据)。拿到 pagecount 后再填满窗口并发。
+			if pageCount == 0 && inFlight >= 1 {
+				break
+			}
 			if pageCount > 0 && page > pageCount {
 				break
 			}
@@ -591,6 +649,27 @@ func (m *Manager) runLoop(rt *RunningTask) {
 			rt.Task.TotalCount = res.TotalCount
 		}
 		rt.Skipped += res.Skipped // 累计未绑定分类而跳过的条目数
+		// 累加本任务采集结果(新增/更新/按分类/新增片名), 供结束日志使用, 不依赖 vod 表时间窗口反查
+		rt.Added += res.Added
+		rt.Updated += res.Updated
+		for _, vi := range res.Vods {
+			if vi.Status != "added" && vi.Status != "updated" {
+				continue
+			}
+			acc := rt.typeStats[vi.TypeName]
+			if acc == nil {
+				acc = &typeAcc{}
+				rt.typeStats[vi.TypeName] = acc
+			}
+			if vi.Status == "added" {
+				acc.Added++
+				if len(rt.newNames) < 50 {
+					rt.newNames = append(rt.newNames, vi.Name)
+				}
+			} else {
+				acc.Updated++
+			}
+		}
 		rt.Task.CurrentPage = rt.Task.StartPage - 1 + donePages // 绝对页码(续采保持进度连续)
 		if res.Err != nil {
 			rt.Task.FailCount++
@@ -599,7 +678,13 @@ func (m *Manager) runLoop(rt *RunningTask) {
 			// 采集过程日志: 记录每页失败原因
 			m.WriteLog(rt.Task.CollectID, rt.Task.CollectName, rt.Action, "running",
 				fmt.Sprintf("第%d页采集失败: %v", res.Page, res.Err),
-				map[string]interface{}{"page": res.Page, "failed": true})
+				map[string]interface{}{
+					"page":        res.Page,
+					"failed":      true,
+					"url":         res.URL,
+					"status_code": res.StatusCode,
+					"duration_ms": res.DurationMs,
+				})
 			slog.Warn("采集页失败", "task_id", rt.Task.ID, "page", res.Page, "err", res.Err)
 			// 连续多页失败视为接口不可用(多为 DNS/网络故障), 中止任务等待人工续采
 			if consecFails >= 5 {
@@ -616,12 +701,15 @@ func (m *Manager) runLoop(rt *RunningTask) {
 				fmt.Sprintf("第%d页采集完成: 解析%d条, 新增%d部, 更新%d部, 跳过%d条",
 					res.Page, res.ItemsCount, res.Added, res.Updated, res.Skipped),
 				map[string]interface{}{
-					"page":    res.Page,
-					"parsed":  res.ItemsCount,
-					"added":   res.Added,
-					"updated": res.Updated,
-					"skipped": res.Skipped,
-					"vods":    res.Vods,
+					"page":        res.Page,
+					"parsed":      res.ItemsCount,
+					"added":       res.Added,
+					"updated":     res.Updated,
+					"skipped":     res.Skipped,
+					"url":         res.URL,
+					"status_code": res.StatusCode,
+					"duration_ms": res.DurationMs,
+					"vods":        res.Vods,
 				})
 			// 空页且无报错: 接口已无更多数据, 停止翻页
 			// (部分接口对超界页码仍返回最后一页数据, 此时靠 pagecount 终止)

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -16,9 +17,9 @@ import (
 var DB *gorm.DB
 
 // Init 初始化数据库连接并自动迁移
-func Init(cfg *config.DBConfig) error {
+func Init(cfg *config.Config) error {
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local",
-		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Name, cfg.Charset)
+		cfg.DB.User, cfg.DB.Password, cfg.DB.Host, cfg.DB.Port, cfg.DB.Name, cfg.DB.Charset)
 
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
@@ -52,12 +53,12 @@ func Init(cfg *config.DBConfig) error {
 	}
 
 	// 初始化默认管理员
-	if err := ensureAdmin(); err != nil {
+	if err := ensureAdmin(cfg.Server.AdminUser, cfg.Server.AdminPass); err != nil {
 		return err
 	}
 
 	// 初始化默认站点设置
-	if err := ensureSettings(); err != nil {
+	if err := ensureSettings(cfg.Server); err != nil {
 		return err
 	}
 
@@ -68,22 +69,34 @@ func Init(cfg *config.DBConfig) error {
 	return nil
 }
 
-func ensureAdmin() error {
-	var count int64
-	DB.Model(&Admin{}).Where("admin_name = ?", "admin").Count(&count)
-	if count == 0 {
-		pwd, err := HashPassword("admin888")
-		if err != nil {
-			return fmt.Errorf("生成密码哈希失败: %w", err)
-		}
-		admin := Admin{
-			AdminName:   "admin",
-			AdminPwd:    pwd,
-			AdminStatus: 1,
-		}
-		return DB.Create(&admin).Error
+// ensureAdmin 初始化默认管理员: 仅当配置指定的管理员不存在时创建。
+// 已存在的管理员不会被覆盖密码, 避免重启时重置用户已修改的密码。
+func ensureAdmin(username, password string) error {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		username = "admin"
 	}
-	return nil
+	if password == "" {
+		password = "admin888"
+	}
+
+	var admin Admin
+	err := DB.Where("admin_name = ?", username).First(&admin).Error
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	pwd, err := HashPassword(password)
+	if err != nil {
+		return fmt.Errorf("生成密码哈希失败: %w", err)
+	}
+	return DB.Create(&Admin{
+		AdminName:   username,
+		AdminPwd:    pwd,
+		AdminStatus: 1,
+	}).Error
 }
 
 // colDef 列定义(目标列类型)
@@ -94,8 +107,9 @@ type colDef struct {
 
 // ensureVodColumns 修复 mac_vod 表: 扩宽易超长列 + 逐列统一字符集为 utf8mb4(兼容老表, 幂等)
 // 老版苹果CMS可能存在两类问题:
-//   1. vod_pic 等列默认 VARCHAR(255), 采集长URL报 "Data too long"
-//   2. 列字符集为 utf8/latin1, 插入中文报 "Incorrect string value"
+//  1. vod_pic 等列默认 VARCHAR(255), 采集长URL报 "Data too long"
+//  2. 列字符集为 utf8/latin1, 插入中文报 "Incorrect string value"
+//
 // 优化: 先查 INFORMATION_SCHEMA 获取列实际状态, 仅对不匹配的列执行 MODIFY, 避免每次启动全量 ALTER。
 func ensureVodColumns(db *gorm.DB) error {
 	table := TableName("vod")
@@ -120,7 +134,7 @@ func ensureVodColumns(db *gorm.DB) error {
 
 	// 查询当前列的实际状态
 	type colInfo struct {
-		ColumnType      string // e.g. "varchar(255)", "text", "mediumtext"
+		ColumnType       string // e.g. "varchar(255)", "text", "mediumtext"
 		CharacterSetName string // e.g. "utf8mb4", "utf8", "latin1"
 	}
 	var rows []struct {
@@ -190,20 +204,26 @@ func ensureVodColumnsFallback(db *gorm.DB, table string, cols map[string]colDef)
 	return nil
 }
 
-func ensureSettings() error {
+func ensureSettings(server config.ServerConfig) error {
+	valueOr := func(value, def string) string {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+		return def
+	}
 	defaults := map[string]string{
-		"site_name":     "苹果CMS Go版",
-		"site_logo":     "",
-		"site_keywords": "电影,电视剧,动漫",
-		"site_desc":     "基于 maccms 改造的 Go 视频站",
+		"site_name":     valueOr(server.SiteName, "苹果CMS Go版"),
+		"site_logo":     server.SiteLogo,
+		"site_keywords": valueOr(server.SiteKeywords, "电影,电视剧,动漫"),
+		"site_desc":     valueOr(server.SiteDesc, "基于 maccms 改造的 Go 视频站"),
 		// 播放器设置
-		"player_jx_url":     "https://jx.xmflv.com/?url=", // m3u8 等无 HLS 能力时的兜底解析接口
-		"player_jx_enable":  "1",                          // 是否启用兜底解析接口(1 启用 0 禁用)
-		"player_autonext":   "1",                          // 播放页默认是否开启自动连播(1 开启 0 关闭)
-		"player_preload":    "auto",                       // 播放器预加载策略 auto/metadata/none
+		"player_jx_url":    "https://jx.xmflv.com/?url=", // m3u8 等无 HLS 能力时的兜底解析接口
+		"player_jx_enable": "1",                          // 是否启用兜底解析接口(1 启用 0 禁用)
+		"player_autonext":  "1",                          // 播放页默认是否开启自动连播(1 开启 0 关闭)
+		"player_preload":   "auto",                       // 播放器预加载策略 auto/metadata/none
 		// 登录页设置
-		"login_bg":     "dark",   // 登录页背景预设: dark/brand/ocean/night/custom
-		"login_bg_img": "",       // 自定义背景图 URL(login_bg=custom 时生效)
+		"login_bg":     "dark",    // 登录页背景预设: dark/brand/ocean/night/custom
+		"login_bg_img": "",        // 自定义背景图 URL(login_bg=custom 时生效)
 		"login_c1":     "#ff711f", // 登录页主题主色(渐变起点)
 		"login_c2":     "#e50914", // 登录页主题辅色(渐变终点)
 	}

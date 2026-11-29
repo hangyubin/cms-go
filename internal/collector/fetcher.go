@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// randSrc 独立随机源, 避免 math/rand 全局锁竞争
-var randSrc = rand.New(rand.NewSource(time.Now().UnixNano()))
-
 // userAgents 随机 UA 池(防资源站通过固定 UA 识别爬虫封 IP)
 var userAgents = []string{
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
@@ -23,6 +20,11 @@ var userAgents = []string{
 	"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
 	"Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1",
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0 Safari/537.36",
+}
+
+// randomUserAgent 从 UA 池中随机选择。math/rand 顶层函数在并发下安全。
+func randomUserAgent() string {
+	return userAgents[rand.Intn(len(userAgents))]
 }
 
 // Fetcher HTTP 抓取器: 连接池 + 固定间隔限速 + 随机UA + 抖动延迟 + 超时 + 重试
@@ -77,20 +79,22 @@ func (f *Fetcher) waitInterval(ctx context.Context) error {
 	return nil
 }
 
-// Get 带固定间隔/抖动/重试的 GET 请求
-func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, error) {
+// Get 带固定间隔/抖动/重试的 GET 请求, 返回 (响应体, 最后一次 HTTP 状态码, 错误)
+func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, int, error) {
 	var lastErr error
+	var lastStatus int
 	for i := 0; i <= f.retry; i++ {
 		if err := f.waitInterval(ctx); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		// 随机抖动: 在固定间隔之上加 0~500ms 随机延迟, 打破请求规律性
 		if err := sleepJitter(ctx, 500*time.Millisecond); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		body, status, err := f.doGet(ctx, url)
+		lastStatus = status
 		if err == nil {
-			return body, nil
+			return body, status, nil
 		}
 		lastErr = err
 		// 退避重试: 429 限流用更长退避(3s, 6s, 12s), 其他错误用指数退避(1s, 2s, 4s)
@@ -100,11 +104,11 @@ func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, lastStatus, ctx.Err()
 		case <-time.After(backoff):
 		}
 	}
-	return nil, fmt.Errorf("请求失败(已重试%d次): %w", f.retry, lastErr)
+	return nil, lastStatus, fmt.Errorf("请求失败(已重试%d次): %w", f.retry, lastErr)
 }
 
 // sleepJitter 随机抖动延迟(上限 d), 可被 ctx 取消
@@ -112,7 +116,7 @@ func sleepJitter(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return nil
 	}
-	jitter := time.Duration(randSrc.Int63n(int64(d)))
+	jitter := time.Duration(rand.Int63n(int64(d)))
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -127,7 +131,7 @@ func (f *Fetcher) doGet(ctx context.Context, url string) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	// 随机 UA + 常见浏览器请求头
-	req.Header.Set("User-Agent", userAgents[randSrc.Intn(len(userAgents))])
+	req.Header.Set("User-Agent", randomUserAgent())
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	req.Header.Set("Connection", "keep-alive")

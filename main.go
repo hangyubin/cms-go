@@ -50,7 +50,7 @@ func main() {
 	middleware.InitJWT(cfg.Server.JWTSecret)
 
 	// 初始化数据库
-	if err := model.Init(&cfg.DB); err != nil {
+	if err := model.Init(cfg); err != nil {
 		slog.Error("数据库初始化失败", "err", err)
 		os.Exit(1)
 	}
