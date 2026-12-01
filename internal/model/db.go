@@ -62,6 +62,11 @@ func Init(cfg *config.Config) error {
 		return err
 	}
 
+	// 初始化默认播放器(表为空时补齐常见线路, 保证存量视频可播放)
+	if err := ensurePlayers(); err != nil {
+		return fmt.Errorf("初始化默认播放器失败: %w", err)
+	}
+
 	// 批量加载播放器名称缓存(避免解析播放组时 N+1 查询)
 	LoadPlayerNames()
 

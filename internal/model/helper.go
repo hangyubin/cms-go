@@ -57,6 +57,17 @@ func RefreshPlayerCache() {
 	LoadPlayerNames()
 }
 
+// IsPlayerEnabled 判断线路标识是否已配置启用的播放器。
+// 前台据此过滤线路: 未配置播放器的线路不展示、不可播放(与苹果CMS一致)。
+func IsPlayerEnabled(flag string) bool {
+	flag = strings.ToLower(strings.TrimSpace(flag))
+	if flag == "" {
+		return false
+	}
+	_, ok := playerDBCache.Load(flag)
+	return ok
+}
+
 func playerName(from string) string {
 	// 优先从数据库缓存中读取(启动时批量加载, 无 N+1 问题)
 	if name, ok := playerDBCache.Load(strings.ToLower(from)); ok {

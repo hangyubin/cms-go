@@ -154,6 +154,19 @@ function adminCore(ctx) {
     if (s.code === 0) sysInfo.value = s.data;
   };
 
+  // ---- 表格视图设置(全站共享) ----
+  // 密度: small 紧凑 / default 标准 / large 宽松, 持久化到 localStorage
+  const savedDensity = localStorage.getItem('iycms_table_density');
+  const tableDensity = ref(['small', 'default', 'large'].includes(savedDensity) ? savedDensity : 'default');
+  const setTableDensity = (v) => { tableDensity.value = v; localStorage.setItem('iycms_table_density', v); };
+  // 顶部按钮展示当前密度文案
+  const densityLabel = computed(() => ({ small: '紧凑', default: '标准', large: '宽松' }[tableDensity.value] || '标准'));
+  // 自适应最大高度: 让长表格在内部滚动并固定表头, 小表格不受影响(max-height 仅在超出时生效)
+  const calcTableMaxHeight = () => Math.max(300, window.innerHeight - 320);
+  const tableMaxHeight = ref(calcTableMaxHeight());
+  const syncTableHeight = () => { tableMaxHeight.value = calcTableMaxHeight(); };
+  onMounted(() => window.addEventListener('resize', syncTableHeight));
+
   // ---- 工具函数 ----
   // 时间戳(秒)格式化为 YYYY-MM-DD HH:mm
   const formatTime = (sec) => {
@@ -192,6 +205,7 @@ function adminCore(ctx) {
     http, elMsg,
     loginForm, loginLoading, loginError, loginCfg, doLogin, logout,
     stats, sysInfo, loadDashboard,
+    tableDensity, setTableDensity, densityLabel, tableMaxHeight,
     formatTime, formatNum, formatBytes, previewImage, detailView,
   };
   Object.assign(ctx, api);

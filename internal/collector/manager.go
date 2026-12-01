@@ -409,12 +409,18 @@ func (m *Manager) BindType(collectURL string, remoteTypeID int, remoteName strin
 	cjflag := model.CjFlag(url)
 	bindKey := fmt.Sprintf("%s_%d", cjflag, remoteTypeID)
 
-	// 查询本地分类名称(展示用)
+	// 查询本地分类名称(展示用), 同时校验分类可用: 必须是启用的视频分类
 	localName := ""
 	if localTypeID > 0 {
 		var t model.Type
 		if err := m.db.Where("type_id = ?", localTypeID).First(&t).Error; err != nil {
 			return fmt.Errorf("本地分类不存在: #%d", localTypeID)
+		}
+		if t.TypeMid != 1 {
+			return fmt.Errorf("只能绑定视频分类(当前分类模块为 %d)", t.TypeMid)
+		}
+		if t.TypeStatus != 1 {
+			return fmt.Errorf("本地分类「%s」已禁用, 请先启用后再绑定", t.TypeName)
 		}
 		localName = t.TypeName
 	}

@@ -38,6 +38,9 @@ type Collect struct {
 	CollectTimer string `gorm:"column:collect_timer;size:100" json:"collect_timer"`
 	// CollectInterval 间隔采集(小时), 每隔 N 小时采集一次; 0=不启用
 	CollectInterval int `gorm:"column:collect_interval" json:"collect_interval"`
+	// CollectAutoRange 自动采集(定时/间隔触发)的范围: today=今日增量(默认) week=本周 all=全部
+	// 每条规则独立配置, 与手动采集时选择的范围解耦
+	CollectAutoRange string `gorm:"column:collect_auto_range;size:10" json:"collect_auto_range"`
 }
 
 func (Collect) TableName() string { return TableName("collect") }

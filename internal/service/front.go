@@ -429,7 +429,23 @@ func (s *FrontService) Detail(id int) (*model.Vod, []model.PlayGroup, error) {
 		UpdateColumn("vod_hits", gorm.Expr("vod_hits + 1"))
 
 	groups := vod.ParsePlayURL()
+	groups = filterPlayableGroups(groups)
 	return &vod, groups, nil
+}
+
+// filterPlayableGroups 过滤未配置启用播放器的线路。
+// 与苹果CMS一致: 线路 flag 必须在播放器表中存在且启用, 否则前台不展示、不可播放。
+func filterPlayableGroups(groups []model.PlayGroup) []model.PlayGroup {
+	if len(groups) == 0 {
+		return groups
+	}
+	out := make([]model.PlayGroup, 0, len(groups))
+	for _, g := range groups {
+		if model.IsPlayerEnabled(g.From) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Relate 相关推荐: 同大类(type_id_1)随机取若干条, 排除自身; 不足时按最新补齐

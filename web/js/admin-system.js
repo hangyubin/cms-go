@@ -14,7 +14,7 @@ function adminSystem(ctx) {
     if (r.code === 0) players.value = r.data || [];
   };
   const playerDialog = ref(false);
-  const emptyPlayer = () => ({ player_id: 0, player_name: '', player_flag: '', player_type: 0, player_sort: 0, player_status: 1, player_info: '' });
+  const emptyPlayer = () => ({ player_id: 0, player_name: '', player_flag: '', player_type: 0, player_sort: 0, player_status: 1, player_code: '', player_parse: '', player_info: '' });
   const playerForm = ref(emptyPlayer());
   const openPlayerEdit = (row) => { playerForm.value = row ? { ...row } : emptyPlayer(); playerDialog.value = true; };
   const savePlayer = async () => {
@@ -32,7 +32,6 @@ function adminSystem(ctx) {
 
   // ---- 设置 ----
   const settings = ref({});
-  const collectInterval = ref(0);
   const settingSaving = ref(false);
   const loadSettings = async () => {
     const r = await http('/settings');
@@ -49,13 +48,11 @@ function adminSystem(ctx) {
       d.login_c1 = d.login_c1 ?? '#ff711f';
       d.login_c2 = d.login_c2 ?? '#e50914';
       settings.value = d;
-      collectInterval.value = parseInt(settings.value.collect_interval_minutes || '0') || 0;
     }
   };
   const saveSettings = async () => {
     settingSaving.value = true;
-    const body = { ...settings.value, collect_interval_minutes: String(collectInterval.value) };
-    const r = await http('/settings', { method: 'POST', body: JSON.stringify(body) });
+    const r = await http('/settings', { method: 'POST', body: JSON.stringify(settings.value) });
     settingSaving.value = false;
     if (r.code === 0) elMsg('保存成功'); else elMsg(r.msg, 'error');
   };
@@ -153,7 +150,7 @@ function adminSystem(ctx) {
 
   const api = {
     players, playerLoading, playerDialog, playerForm, openPlayerEdit, savePlayer, deletePlayer, loadPlayers,
-    settings, collectInterval, settingSaving, loadSettings, saveSettings,
+    settings, settingSaving, loadSettings, saveSettings,
     pwdForm, pwdSaving, changePassword,
     themes, themeLoading, loadThemes, switchTheme,
     cfgTab, cfgSaving, themeCfg, currentThemeName, loadThemeCfg, saveThemeCfg, syncTheme,

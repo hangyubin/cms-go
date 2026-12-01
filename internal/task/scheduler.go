@@ -90,24 +90,55 @@ func (s *Scheduler) saveSetting(key, value string) error {
 	return s.db.Create(&model.SiteSetting{SKey: key, SValue: value}).Error
 }
 
-// IntervalMinutes 采集间隔(分钟), 0 表示关闭
-func (s *Scheduler) IntervalMinutes() int {
-	n, _ := strconv.Atoi(s.setting("collect_interval_minutes", "0"))
-	if n < 0 {
-		return 0
-	}
-	return n
-}
-
-// modeHours 采集模式: today=今日增量 week=本周 all=全部(默认今日)
-func (s *Scheduler) modeHours() int {
-	switch s.setting("collect_interval_mode", "today") {
+// ruleRangeHours 该规则自动采集的范围小时数: today=24(今日增量, 默认) week=168 all=0(全部)
+// 每条规则独立配置, 不再使用全局设置
+func ruleRangeHours(rule model.Collect) int {
+	switch strings.TrimSpace(rule.CollectAutoRange) {
 	case "week":
 		return 168
 	case "all":
 		return 0
 	}
 	return 24
+}
+
+// scheduleMode 推导规则的调度模式(单一入口, 消除"全局>定时>间隔"的隐式优先级):
+//
+//	time     = 每天定时(collect_timer 非空)
+//	interval = 间隔采集(collect_interval > 0)
+//	off      = 不启用自动采集
+//
+// collect_timer 与 collect_interval 互斥(保存时由 service 归一化), 这里 timer 优先兜底
+func scheduleMode(rule model.Collect) string {
+	if strings.TrimSpace(rule.CollectTimer) != "" {
+		return "time"
+	}
+	if rule.CollectInterval > 0 {
+		return "interval"
+	}
+	return "off"
+}
+
+// timerPoints 解析 collect_timer 为 HH:MM 列表, 忽略格式不合法的项(保存层已校验)
+func timerPoints(rule model.Collect) []string {
+	out := make([]string, 0)
+	for _, t := range strings.Split(rule.CollectTimer, ",") {
+		t = strings.TrimSpace(t)
+		if validHHMM(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// validHHMM 校验 HH:MM 格式(时 0-23, 分 0-59)
+func validHHMM(s string) bool {
+	if len(s) != 5 || s[2] != ':' {
+		return false
+	}
+	h := (int(s[0]-'0'))*10 + int(s[1]-'0')
+	m := (int(s[3]-'0'))*10 + int(s[4]-'0')
+	return h >= 0 && h <= 23 && m >= 0 && m <= 59
 }
 
 // writeLog 写入采集日志(委托给 Manager, 定时/手动共用)
@@ -132,11 +163,11 @@ func (s *Scheduler) markTriggered(collectID int, now time.Time) {
 	}
 }
 
-// check 每分钟执行: 优先处理系统设置中的全局分钟级自动采集;
-// 未启用全局采集时, 再按规则的固定时间/小时间隔触发。
+// check 每分钟执行: 遍历所有规则, 由 decide 统一判定是否触发自动采集。
+// 调度配置全部在规则级别(定时/间隔/范围), 不再有全局设置覆盖规则级配置。
 func (s *Scheduler) check() {
 	if s.mgr.RunningCount() > 0 {
-		return // 有任务在跑, 等待下一轮
+		return // 有任务在跑, 等待下一轮(同一时间只允许一个采集任务)
 	}
 
 	var rules []model.Collect
@@ -146,24 +177,45 @@ func (s *Scheduler) check() {
 	}
 
 	now := s.now()
-	if interval := s.IntervalMinutes(); interval > 0 {
-		hours := s.modeHours()
-		for _, rule := range rules {
-			if !s.shouldGlobalTrigger(rule, now, interval) {
-				continue
-			}
-			s.triggerRule(rule, hours, "auto_interval", now)
-		}
-		// 全局采集模式已按统一间隔接管本轮触发, 不再叠加规则级调度, 避免同轮重复采集。
-		return
-	}
-
 	for _, rule := range rules {
-		if !s.shouldTrigger(rule, now) {
+		action, hours, fire := s.decide(rule, now)
+		if !fire {
 			continue
 		}
-		s.triggerRule(rule, s.modeHours(), "timer_trigger", now)
+		s.triggerRule(rule, hours, action, now)
 	}
+}
+
+// decide 判定某规则此刻是否应触发自动采集, 返回 (动作, 采集范围小时数, 是否触发)。
+// 动作: timer_trigger=每天定时到点  interval=间隔到期。
+// 两层防重: 内存 lastFired 防同一分钟重复; 持久化 lastTriggerAt 防间隔内重复。
+func (s *Scheduler) decide(rule model.Collect, now time.Time) (action string, hours int, fire bool) {
+	if scheduleMode(rule) == "off" {
+		return "", 0, false
+	}
+	ruleKey := strconv.Itoa(rule.CollectID)
+	nowKey := now.Format("2006-01-02 15:04")
+	if s.lastFired[ruleKey] == nowKey {
+		return "", 0, false // 同一分钟已触发过
+	}
+	hours = ruleRangeHours(rule)
+
+	if scheduleMode(rule) == "time" {
+		cur := now.Format("15:04")
+		for _, t := range timerPoints(rule) {
+			if t == cur {
+				return "timer_trigger", hours, true
+			}
+		}
+		return "", 0, false
+	}
+
+	// interval 模式: 距离上次触发已满 N 小时(从未触发则立即触发一次)
+	last := s.lastTriggerAt(rule.CollectID)
+	if last > 0 && now.Sub(time.Unix(last, 0)) < time.Duration(rule.CollectInterval)*time.Hour {
+		return "", 0, false
+	}
+	return "interval", hours, true
 }
 
 func (s *Scheduler) triggerRule(rule model.Collect, hours int, action string, now time.Time) bool {
@@ -175,9 +227,9 @@ func (s *Scheduler) triggerRule(rule model.Collect, hours int, action string, no
 
 	// 先记录本轮触发时间: 即使启动失败也避免同一分钟反复重试; 失败会进入 checkRetry 流程。
 	s.markTriggered(rule.CollectID, now)
-	slog.Info("定时采集触发", "rule", rule.CollectName, "action", action, "mode", collector.ModeLabel(hours))
+	slog.Info("自动采集触发", "rule", rule.CollectName, "action", action, "range", collector.ModeLabel(hours))
 	s.writeLog(rule.CollectID, rule.CollectName, action, "running",
-		fmt.Sprintf("定时采集已触发, 模式: %s", collector.ModeLabel(hours)), nil)
+		fmt.Sprintf("自动采集已触发, 范围: %s", collector.ModeLabel(hours)), nil)
 
 	task, err := s.mgr.StartWithAction(rule.CollectID, hours, action)
 	if err != nil {
@@ -189,7 +241,7 @@ func (s *Scheduler) triggerRule(rule model.Collect, hours int, action string, no
 		s.retryMu.Unlock()
 		return false
 	}
-	slog.Info("已触发规则定时采集", "rule", rule.CollectName, "task_id", task.ID, "mode", collector.ModeLabel(hours))
+	slog.Info("已触发规则自动采集", "rule", rule.CollectName, "task_id", task.ID, "range", collector.ModeLabel(hours))
 	// 异步监控任务完成(结果日志由 runLoop 写入), 更新重试标记
 	go s.watchTask(task.ID, rule.CollectID)
 	return true
@@ -237,9 +289,9 @@ func (s *Scheduler) checkRetry() {
 			delete(s.retrySet, collectID)
 			continue
 		}
-		hours := s.modeHours()
-		slog.Info("定时采集失败重试", "rule", rule.CollectName)
-		s.writeLog(collectID, rule.CollectName, "retry", "running", "定时采集失败后自动重试", nil)
+		hours := ruleRangeHours(rule)
+		slog.Info("自动采集失败重试", "rule", rule.CollectName)
+		s.writeLog(collectID, rule.CollectName, "retry", "running", "自动采集失败后重试", nil)
 		task, err := s.mgr.StartWithAction(collectID, hours, "retry")
 		if err != nil {
 			slog.Error("重试采集失败", "rule", rule.CollectName, "err", err)
@@ -252,53 +304,4 @@ func (s *Scheduler) checkRetry() {
 		delete(s.retrySet, collectID)
 		go s.watchTask(task.ID, collectID)
 	}
-}
-
-func (s *Scheduler) shouldGlobalTrigger(rule model.Collect, now time.Time, interval int) bool {
-	ruleKey := fmt.Sprintf("%d", rule.CollectID)
-	nowKey := now.Format("2006-01-02 15:04")
-	if s.lastFired[ruleKey] == nowKey {
-		return false
-	}
-	last := s.lastTriggerAt(rule.CollectID)
-	if last > 0 && now.Sub(time.Unix(last, 0)) < time.Duration(interval)*time.Minute {
-		return false
-	}
-	return true
-}
-
-// shouldTrigger 判断某规则此刻是否应触发定时采集
-func (s *Scheduler) shouldTrigger(rule model.Collect, now time.Time) bool {
-	timer := strings.TrimSpace(rule.CollectTimer)
-	interval := rule.CollectInterval
-	ruleKey := fmt.Sprintf("%d", rule.CollectID)
-	nowKey := now.Format("2006-01-02 15:04")
-
-	// 1. 定时时间模式: 每天固定 HH:MM
-	if timer != "" {
-		curHHMM := now.Format("15:04")
-		for _, t := range strings.Split(timer, ",") {
-			t = strings.TrimSpace(t)
-			if t == curHHMM {
-				// 防止同一分钟内重复触发
-				return s.lastFired[ruleKey] != nowKey
-			}
-		}
-		return false // 配置了定时时间, 只在时间点触发, 不再看间隔
-	}
-
-	// 2. 间隔小时模式: 每隔 N 小时。上次触发时间持久化在 go_site_setting,
-	//    不依赖 go_collect_task(成功任务会被自动清理)。
-	if interval > 0 {
-		if s.lastFired[ruleKey] == nowKey {
-			return false
-		}
-		last := s.lastTriggerAt(rule.CollectID)
-		if last > 0 && now.Sub(time.Unix(last, 0)) < time.Duration(interval)*time.Hour {
-			return false
-		}
-		return true
-	}
-
-	return false
 }

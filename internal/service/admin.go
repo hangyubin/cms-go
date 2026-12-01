@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -119,19 +120,17 @@ func (s *AdminService) ListTypes(mid int) ([]TypeDetail, error) {
 		ids = append(ids, t.TypeID)
 	}
 
-	// 子分类数量统计
+	// 子分类数量统计 + 顶级 -> 子分类 ID 映射(后者用于父分类视频数聚合子级)
 	childCount := make(map[int]int64)
-	var childRows []struct {
-		TypePid int
-		C       int64
-	}
-	s.db.Model(&model.Type{}).Where("type_pid IN ?", ids).
-		Select("type_pid, COUNT(*) AS c").Group("type_pid").Scan(&childRows)
-	for _, r := range childRows {
-		childCount[r.TypePid] = r.C
+	childrenOf := make(map[int][]int)
+	for _, t := range types {
+		if t.TypePid > 0 {
+			childrenOf[t.TypePid] = append(childrenOf[t.TypePid], t.TypeID)
+			childCount[t.TypePid]++
+		}
 	}
 
-	// 视频数量统计
+	// 视频数量统计(按各分类本级统计, 父分类随后聚合子级)
 	vodCount := make(map[int]int64)
 	var vodRows []struct {
 		TypeID int
@@ -149,11 +148,18 @@ func (s *AdminService) ListTypes(mid int) ([]TypeDetail, error) {
 		if t.TypePid > 0 {
 			level = 2
 		}
+		vc := vodCount[t.TypeID]
+		if level == 1 {
+			// 父分类视频数 = 本级 + 全部二级子分类之和, 避免顶级分类恒显示 0
+			for _, cid := range childrenOf[t.TypeID] {
+				vc += vodCount[cid]
+			}
+		}
 		details = append(details, TypeDetail{
 			Type:       t,
 			ParentName: nameOf[t.TypePid],
 			ChildCount: childCount[t.TypeID],
-			VodCount:   vodCount[t.TypeID],
+			VodCount:   vc,
 			Level:      level,
 		})
 	}
@@ -204,12 +210,50 @@ func (s *AdminService) ensureTypeEn(t *model.Type) error {
 	return nil
 }
 
+// validateTypeParent 校验父分类: 禁止自引用与三级分类, 父级必须存在且与当前分类同模块。
+// 这些情况会导致分类在前台导航和后台树中不可见, 必须在保存时拦截。
+func (s *AdminService) validateTypeParent(t *model.Type) error {
+	if t.TypePid <= 0 {
+		return nil
+	}
+	if t.TypeID > 0 && t.TypePid == t.TypeID {
+		return errors.New("父分类不能选择自己")
+	}
+	var parent model.Type
+	if err := s.db.First(&parent, t.TypePid).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("所选父分类不存在")
+		}
+		return err
+	}
+	if parent.TypePid != 0 {
+		return errors.New("最多支持两级分类, 不能选择二级分类作为父分类")
+	}
+	if parent.TypeMid != t.TypeMid {
+		return errors.New("父分类与当前分类不属于同一模块")
+	}
+	// 已有子分类的顶级分类不能再改为二级, 否则其子分类会变成三级而不可见
+	if t.TypeID > 0 {
+		var children int64
+		if err := s.db.Model(&model.Type{}).Where("type_pid = ?", t.TypeID).Count(&children).Error; err != nil {
+			return err
+		}
+		if children > 0 {
+			return errors.New("该分类下存在子分类, 不能改为二级分类")
+		}
+	}
+	return nil
+}
+
 // SaveType 新增/更新分类(英文标识为空时自动生成拼音)
 // 排序语义: type_sort 为「同级内局部序号」。新增时若未指定(为 0), 自动分配同级内下一个序号;
 // 编辑时尊重前端传入的 type_sort。type_status 尊重前端传入值(0=禁用 1=启用)。
 func (s *AdminService) SaveType(t *model.Type) error {
 	if t.TypeMid == 0 {
 		t.TypeMid = 1
+	}
+	if err := s.validateTypeParent(t); err != nil {
+		return err
 	}
 	if err := s.ensureTypeEn(t); err != nil {
 		return err
@@ -273,6 +317,9 @@ func (s *AdminService) BatchSaveTypes(items []model.Type) (int, error) {
 		if t.TypeMid == 0 {
 			t.TypeMid = 1
 		}
+		if err := s.validateTypeParent(t); err != nil {
+			return saved, err
+		}
 		if t.TypePid > 0 {
 			// 二级分类: 相对父级局部排序
 			if _, ok := childMaxSort[t.TypePid]; !ok {
@@ -329,9 +376,11 @@ func (s *AdminService) ImportRemoteTypes(names []string) (int, int, error) {
 	if len(clean) == 0 {
 		return 0, 0, nil
 	}
-	// 查询已存在的同名分类(type_mid=1)
+	// 查询已存在的同名顶级分类(type_mid=1, type_pid=0)。
+	// 导入的目标是顶级分类, 判重只看顶级: 若仅存在同名二级分类, 仍允许建立同名顶级,
+	// 避免因子分类撞名而误跳过整个顶级分类的导入。
 	var existing []model.Type
-	if err := s.db.Where("type_mid = ? AND type_name IN ?", 1, clean).Find(&existing).Error; err != nil {
+	if err := s.db.Where("type_mid = ? AND type_pid = 0 AND type_name IN ?", 1, clean).Find(&existing).Error; err != nil {
 		return 0, 0, err
 	}
 	existNames := map[string]bool{}
@@ -366,7 +415,15 @@ func (s *AdminService) DeleteType(id int) error {
 	if vodCount > 0 {
 		return errors.New("该分类下存在视频, 无法删除")
 	}
-	if err := s.db.Delete(&model.Type{}, id).Error; err != nil {
+	// 同事务清理采集绑定: 把指向该分类的绑定重置为「不采集」, 避免采集时静默全部跳过
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&model.Type{}, id).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.CollectBind{}).Where("local_type_id = ?", id).
+			Updates(map[string]interface{}{"local_type_id": 0, "local_name": ""}).Error
+	})
+	if err != nil {
 		return err
 	}
 	s.cache.Del("types_tree")
@@ -563,6 +620,58 @@ func (s *AdminService) ListCollects() ([]model.Collect, error) {
 	return list, nil
 }
 
+// hhmmRe 校验 HH:MM 格式(时 0-23, 分 0-59)
+var hhmmRe = regexp.MustCompile(`^([01]?\d|2[0-3]):[0-5]\d$`)
+
+// normalizeCollectSchedule 校验并归一化规则的自动采集配置(保存层唯一入口, 保证入库数据合法且互斥):
+//   - collect_timer(定时) 与 collect_interval(间隔) 互斥, 由前端"调度模式"决定, timer 非空时优先
+//   - 校验 HH:MM 格式, 去重并补零归一, 非法返回错误
+//   - collect_auto_range 限定 today/week/all, 空值默认 today
+func normalizeCollectSchedule(c *model.Collect) error {
+	c.CollectTimer = strings.TrimSpace(c.CollectTimer)
+	if c.CollectTimer != "" {
+		// 定时模式: 校验每个时间点并归一化为两位 HH:MM, 去重
+		seen := map[string]bool{}
+		clean := make([]string, 0)
+		for _, p := range strings.Split(c.CollectTimer, ",") {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if !hhmmRe.MatchString(p) {
+				return fmt.Errorf("定时时间格式错误: %q (应为 HH:MM, 如 02:00, 多个用逗号分隔)", p)
+			}
+			segs := strings.Split(p, ":")
+			h, _ := strconv.Atoi(segs[0])
+			m, _ := strconv.Atoi(segs[1])
+			norm := fmt.Sprintf("%02d:%02d", h, m)
+			if !seen[norm] {
+				seen[norm] = true
+				clean = append(clean, norm)
+			}
+		}
+		c.CollectTimer = strings.Join(clean, ",")
+		c.CollectInterval = 0 // 定时优先, 清空间隔避免歧义
+	} else if c.CollectInterval > 0 {
+		// 间隔模式(小时)
+		if c.CollectInterval > 720 {
+			c.CollectInterval = 720
+		}
+		c.CollectTimer = ""
+	} else {
+		// 不启用自动采集
+		c.CollectTimer = ""
+		c.CollectInterval = 0
+	}
+	// 范围归一化
+	r := strings.TrimSpace(c.CollectAutoRange)
+	if r != "today" && r != "week" && r != "all" {
+		r = "today"
+	}
+	c.CollectAutoRange = r
+	return nil
+}
+
 // SaveCollect 新增/更新采集规则
 func (s *AdminService) SaveCollect(c *model.Collect) error {
 	if c.CollectMid == 0 {
@@ -571,17 +680,78 @@ func (s *AdminService) SaveCollect(c *model.Collect) error {
 	if c.CollectType == 0 {
 		c.CollectType = 1
 	}
+	if err := normalizeCollectSchedule(c); err != nil {
+		return err
+	}
 	if c.CollectID > 0 {
-		// Select 强制更新含零值字段(如 collect_opt=0 自动入库)
-		return s.db.Model(c).
-			Select("CollectName", "CollectURL", "CollectType", "CollectMid", "CollectAppid",
-				"CollectAppkey", "CollectParam", "CollectFilter", "CollectFilterFrom",
-				"CollectFilterYear", "CollectFilterLang", "CollectFilterArea", "CollectFilterActor",
-				"CollectOpt", "CollectSyncPicOpt", "CollectTypeBind",
-				"CollectTimer", "CollectInterval").
-			Updates(c).Error
+		// 先取出旧接口地址: cjflag = md5(collect_url), 地址变更后旧 cjflag 的分类绑定会静默失效,
+		// 必须在同一事务内把 go_collect_bind 迁移到新 cjflag, 否则采集时 bindMap 全空、整批跳过。
+		var old model.Collect
+		oldURL := ""
+		if err := s.db.First(&old, c.CollectID).Error; err == nil {
+			oldURL = old.CollectURL
+		}
+		return s.db.Transaction(func(tx *gorm.DB) error {
+			// Select 强制更新含零值字段(如 collect_opt=0 自动入库、collect_interval=0)
+			if err := tx.Model(c).
+				Select("CollectName", "CollectURL", "CollectType", "CollectMid", "CollectAppid",
+					"CollectAppkey", "CollectParam", "CollectFilter", "CollectFilterFrom",
+					"CollectFilterYear", "CollectFilterLang", "CollectFilterArea", "CollectFilterActor",
+					"CollectOpt", "CollectSyncPicOpt", "CollectTypeBind",
+					"CollectTimer", "CollectInterval", "CollectAutoRange").
+				Updates(c).Error; err != nil {
+				return err
+			}
+			return migrateCollectBinds(tx, oldURL, c.CollectURL)
+		})
 	}
 	return s.db.Create(c).Error
+}
+
+// migrateCollectBinds 采集接口地址变更时, 把旧 cjflag 下的分类绑定迁移到新 cjflag
+// (同步更新 cjflag 与 bind_key = cjflag_tid), 避免地址修改后旧绑定静默失效。
+// 若新 cjflag 下已存在同一远程分类的绑定, 保留新绑定、删除旧记录(防止 bind_key 唯一键冲突)。
+func migrateCollectBinds(tx *gorm.DB, oldURL, newURL string) error {
+	oldURL = strings.TrimSpace(oldURL)
+	newURL = strings.TrimSpace(newURL)
+	if oldURL == "" || oldURL == newURL {
+		return nil
+	}
+	oldFlag := model.CjFlag(oldURL)
+	newFlag := model.CjFlag(newURL)
+	if oldFlag == newFlag {
+		return nil
+	}
+	var oldBinds []model.CollectBind
+	if err := tx.Where("cjflag = ?", oldFlag).Find(&oldBinds).Error; err != nil {
+		return err
+	}
+	if len(oldBinds) == 0 {
+		return nil
+	}
+	var existRemote []int
+	if err := tx.Model(&model.CollectBind{}).Where("cjflag = ?", newFlag).
+		Pluck("remote_type_id", &existRemote).Error; err != nil {
+		return err
+	}
+	existSet := make(map[int]bool, len(existRemote))
+	for _, id := range existRemote {
+		existSet[id] = true
+	}
+	for _, b := range oldBinds {
+		if existSet[b.RemoteTypeID] {
+			if err := tx.Delete(&model.CollectBind{}, b.ID).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		newKey := fmt.Sprintf("%s_%d", newFlag, b.RemoteTypeID)
+		if err := tx.Model(&model.CollectBind{}).Where("id = ?", b.ID).
+			Updates(map[string]interface{}{"cjflag": newFlag, "bind_key": newKey}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteCollect 删除采集规则
@@ -628,7 +798,7 @@ func (s *AdminService) SavePlayer(p *model.Player) error {
 	}
 	if p.PlayerID > 0 {
 		err := s.db.Model(p).
-			Select("PlayerName", "PlayerSort", "PlayerStatus", "PlayerFlag", "PlayerType", "PlayerInfo").
+			Select("PlayerName", "PlayerSort", "PlayerStatus", "PlayerFlag", "PlayerType", "PlayerCode", "PlayerParse", "PlayerInfo").
 			Updates(p).Error
 		if err == nil {
 			model.RefreshPlayerCache()
@@ -653,12 +823,26 @@ func (s *AdminService) DeletePlayer(id int) error {
 
 // ---------- 视频批量操作 ----------
 
-// DeleteVodsByType 按分类删除视频(可选限定状态), 返回删除数量
+// typeAndChildIDs 返回分类自身及其全部二级分类 ID(若自身已是二级则仅返回自身)。
+// 用于后台按分类操作时覆盖整个分类子树, 避免顶级分类下子分类的视频/数据被遗漏。
+func (s *AdminService) typeAndChildIDs(typeID int) []int {
+	ids := []int{typeID}
+	var t model.Type
+	if err := s.db.First(&t, typeID).Error; err == nil && t.TypePid == 0 {
+		var childIDs []int
+		s.db.Model(&model.Type{}).Where("type_pid = ?", typeID).Pluck("type_id", &childIDs)
+		ids = append(ids, childIDs...)
+	}
+	return ids
+}
+
+// DeleteVodsByType 按分类删除视频(可选限定状态), 返回删除数量。
+// 删除范围覆盖所选分类及其全部二级子分类, 与前台列表的聚合语义保持一致。
 func (s *AdminService) DeleteVodsByType(typeID, status int) (int64, error) {
 	if typeID <= 0 {
 		return 0, errors.New("请先选择分类")
 	}
-	db := s.db.Where("type_id = ?", typeID)
+	db := s.db.Where("type_id IN ?", s.typeAndChildIDs(typeID))
 	if status > 0 {
 		db = db.Where("vod_status = ?", status-1) // 前端 1=已审 2=待审 -> DB 1/0
 	}

@@ -142,7 +142,7 @@ type Manager struct {
 	webFS        fs.FS  // 内置主题(embed, 兜底与释放源)
 
 	mu      sync.RWMutex
-	current string       // 当前主题名
+	current string // 当前主题名
 	engine  *render.Engine
 	fs      *SwapFS
 
@@ -475,15 +475,34 @@ func (m *Manager) SyncBuiltin() error {
 			return fmt.Errorf("同步 %s 失败: %w", sub, err)
 		}
 	}
+	// 清理历史版本遗留在模板目录的后台资源副本(新版后台只从程序内置加载)
+	removeLegacyAdminAssets(dir)
 	slog.Info("已同步内置模板到当前主题", "dir", dir)
 	return nil
 }
 
-// extractDir 将 srcFS 下的目录递归释放到磁盘目录
+// removeLegacyAdminAssets 删除模板目录中残留的后台专属资源副本, 避免升级后占用磁盘与误用
+func removeLegacyAdminAssets(dir string) {
+	_ = os.Remove(filepath.Join(dir, "css", "admin.css"))
+	if entries, err := os.ReadDir(filepath.Join(dir, "js")); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasPrefix(e.Name(), "admin-") {
+				_ = os.Remove(filepath.Join(dir, "js", e.Name()))
+			}
+		}
+	}
+}
+
+// extractDir 将 srcFS 下的目录递归释放到磁盘目录。
+// 后台专属资源(css/admin.css 与 js/admin-*.js)不释放到主题目录: 它们随程序版本发布,
+// 若在模板目录留下副本, 升级后会被静态资源路由优先命中, 导致后台界面停留在旧版。
 func extractDir(srcFS fs.FS, sub, dest string) error {
 	return fs.WalkDir(srcFS, sub, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if !d.IsDir() && isAdminThemeAsset(path) {
+			return nil // 跳过后台专属资源
 		}
 		rel, err := filepath.Rel(sub, path)
 		if err != nil {
@@ -499,4 +518,13 @@ func extractDir(srcFS fs.FS, sub, dest string) error {
 		}
 		return os.WriteFile(target, data, 0644)
 	})
+}
+
+// isAdminThemeAsset 判断内置资源是否为后台专属文件(统一使用 / 分隔的 FS 路径)
+func isAdminThemeAsset(path string) bool {
+	if path == "css/admin.css" {
+		return true
+	}
+	base := path[strings.LastIndex(path, "/")+1:]
+	return strings.HasPrefix(path, "js/") && strings.HasPrefix(base, "admin-")
 }

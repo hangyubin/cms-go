@@ -140,6 +140,13 @@ func (h *FrontHandler) DetailHTML(c *gin.Context) {
 		Fail(c, err.Error())
 		return
 	}
+	// 视频所属分类被禁用、已删除或非视频模块时, 禁止通过直链访问详情页,
+	// 与列表页(修复3)的拦截行为保持一致, 实时查库不依赖缓存。
+	var t model.Type
+	if err := h.svc.DB().Where("type_id = ? AND type_mid = 1 AND type_status = 1", vod.TypeID).First(&t).Error; err != nil {
+		c.Redirect(302, "/")
+		return
+	}
 	relate := h.svc.Relate(id, vod.TypeID, 12)
 	navTypes, _ := h.svc.GetTypes()
 
@@ -167,20 +174,31 @@ func (h *FrontHandler) PlayHTML(c *gin.Context) {
 		Fail(c, err.Error())
 		return
 	}
+	// 视频所属分类被禁用、已删除或非视频模块时禁止直链访问播放页,
+	// 与列表页、详情页的拦截行为保持一致, 实时查库不依赖缓存。
+	var t model.Type
+	if err := h.svc.DB().Where("type_id = ? AND type_mid = 1 AND type_status = 1", vod.TypeID).First(&t).Error; err != nil {
+		c.Redirect(302, "/")
+		return
+	}
 
 	from, _ := strconv.Atoi(c.Query("from"))
 	nid, _ := strconv.Atoi(c.Query("nid"))
-	if from < 0 || from >= len(groups) {
-		from = 0
-	}
-	if nid < 0 || nid >= len(groups[from].URLs) {
-		nid = 0
-	}
-
-	currentGroup := groups[from]
+	// 线路已按「是否配置启用播放器」过滤, 可能为空; 空时播放页展示提示, 不初始化播放器
+	var currentGroup *model.PlayGroup
 	var currentEp *model.PlayEp
-	if nid < len(currentGroup.URLs) {
-		currentEp = &currentGroup.URLs[nid]
+	if len(groups) > 0 {
+		if from < 0 || from >= len(groups) {
+			from = 0
+		}
+		g := groups[from]
+		if nid < 0 || nid >= len(g.URLs) {
+			nid = 0
+		}
+		currentGroup = &g
+		if len(g.URLs) > 0 {
+			currentEp = &g.URLs[nid]
+		}
 	}
 
 	playerCfg := h.svc.GetPlayerConfig()
@@ -333,6 +351,11 @@ func (h *FrontHandler) ListHTML(c *gin.Context) {
 	if typeID > 0 {
 		var t model.Type
 		if err := h.svc.DB().First(&t, typeID).Error; err == nil {
+			// 禁用分类不允许通过直链访问, 与前台导航隐藏的行为保持一致
+			if t.TypeStatus == 0 {
+				c.Redirect(302, "/")
+				return
+			}
 			typeName = t.TypeName
 			if t.TypePid != 0 {
 				parentID = t.TypePid

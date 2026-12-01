@@ -60,6 +60,16 @@
       <span class="logo-text">iycms<span>-go</span></span>
     </div>
     <div class="header-right">
+      <el-dropdown size="small" trigger="click" @command="setTableDensity" class="density-dropdown">
+        <el-button size="small" text>行密度: {{ densityLabel }} ▾</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="small">紧凑</el-dropdown-item>
+            <el-dropdown-item command="default">标准</el-dropdown-item>
+            <el-dropdown-item command="large">宽松</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <span>欢迎, {{ adminName }}</span>
       <el-button size="small" text @click="logout">退出登录</el-button>
     </div>
@@ -190,43 +200,45 @@
             <el-button type="primary" plain @click="openBatchUpdate">按筛选批量修改</el-button>
             <el-button type="warning" @click="openVodEdit(null)">新增视频</el-button>
           </div>
-          <el-table :data="vods" border stripe v-loading="vodLoading" size="default" @selection-change="s => vodSelection = s">
+          <el-table :data="vods" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="vodLoading" empty-text="暂无视频数据" @selection-change="s => vodSelection = s">
             <el-table-column type="selection" width="45" :selectable="r => true"></el-table-column>
-            <el-table-column prop="vod_id" label="ID" width="70"></el-table-column>
+            <el-table-column prop="vod_id" label="ID" width="70" align="right" class-name="col-num"></el-table-column>
             <el-table-column label="海报" width="80">
               <template #default="s">
-                <img :src="s.row.vod_pic || picHolder" style="width:54px;height:72px;object-fit:cover;border-radius:0;background:#eee;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.15)"
-                  @click="previewImage(s.row.vod_pic)" />
+                <img :src="s.row.vod_pic || picHolder" class="vod-poster" @click="previewImage(s.row.vod_pic)" />
               </template>
             </el-table-column>
             <el-table-column prop="vod_name" label="名称" min-width="220" show-overflow-tooltip></el-table-column>
             <el-table-column label="分类" width="100">
               <template #default="s">{{ typeMap[s.row.type_id] || ('#' + s.row.type_id) }}</template>
             </el-table-column>
-            <el-table-column label="推荐" width="70">
+            <el-table-column label="推荐" width="70" align="right" class-name="col-num">
               <template #default="s">
                 <el-tag v-if="s.row.vod_recommend >= 9" size="small" type="danger" effect="dark">🔥 {{ s.row.vod_recommend }}</el-tag>
                 <el-tag v-else-if="s.row.vod_recommend >= 5" size="small" type="warning">⭐ {{ s.row.vod_recommend }}</el-tag>
-                <span v-else style="color:#c0c4cc;font-size:12px">{{ s.row.vod_recommend || '-' }}</span>
+                <span v-else class="text-muted" style="font-size:12px">{{ s.row.vod_recommend || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="vod_year" label="年份" width="80"></el-table-column>
+            <el-table-column prop="vod_year" label="年份" width="80" align="right" class-name="col-num"></el-table-column>
             <el-table-column prop="vod_area" label="地区" width="80"></el-table-column>
             <el-table-column prop="vod_remarks" label="备注" width="90" show-overflow-tooltip></el-table-column>
-            <el-table-column label="状态" width="80">
+            <el-table-column label="状态" width="80" align="center" class-name="col-center">
               <template #default="s">
                 <el-tag :type="s.row.vod_status === 1 ? 'success' : 'warning'" size="small" style="cursor:pointer" @click="toggleVodStatus(s.row)">{{ s.row.vod_status === 1 ? '已审核' : '待审核' }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="vod_score" label="评分" width="70"></el-table-column>
-            <el-table-column prop="vod_hits" label="人气" width="90"></el-table-column>
+            <el-table-column prop="vod_score" label="评分" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column prop="vod_hits" label="人气" width="90" align="right" class-name="col-num"></el-table-column>
             <el-table-column label="添加时间" width="160">
               <template #default="s">{{ s.row.vod_time_add ? formatTime(s.row.vod_time_add) : '-' }}</template>
             </el-table-column>
             <el-table-column label="操作" width="110" fixed="right">
               <template #default="s">
-                <el-button size="small" text type="primary" @click="openVodEdit(s.row)">编辑</el-button>
-                <el-button size="small" text type="danger" @click="deleteVod(s.row)">删除</el-button>
+                <div class="op-actions">
+                  <el-button size="small" text type="primary" @click="openVodEdit(s.row)">编辑</el-button>
+                  <el-button size="small" text type="danger" @click="deleteVod(s.row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -259,7 +271,7 @@
                     <el-button type="primary" size="small" @click="uploadPoster">上传海报</el-button>
                   </div>
                   <div v-if="vodForm.vod_pic" style="margin-top:8px">
-                    <img :src="vodForm.vod_pic" style="width:120px;height:160px;object-fit:cover;border-radius:0;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic)" />
+                    <img :src="vodForm.vod_pic" style="width:120px;height:160px;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic)" />
                   </div>
                 </el-form-item></el-col>
                 <el-col :span="24"><el-form-item label="Hero大图">
@@ -269,7 +281,7 @@
                   </div>
                   <div style="color:#909399;font-size:12px;margin-top:4px">建议尺寸：1920×1080或1280×720，用于首页Hero轮播展示</div>
                   <div v-if="vodForm.vod_pic_slide" style="margin-top:8px">
-                    <img :src="vodForm.vod_pic_slide" style="width:320px;height:180px;object-fit:cover;border-radius:0;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic_slide)" />
+                    <img :src="vodForm.vod_pic_slide" style="width:320px;height:180px;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic_slide)" />
                   </div>
                 </el-form-item></el-col>
                 <el-col :span="24"><el-form-item label="播放源"><el-input v-model="vodForm.vod_play_from" placeholder="线路标识, 多个用 $$$ 分隔, 如 m3u8$$$qq" /></el-form-item></el-col>
@@ -347,8 +359,9 @@
             <el-button type="primary" @click="openBatchType">批量新增分类</el-button>
             <el-button type="success" @click="openImportRemote">从资源站获取分类</el-button>
           </div>
-          <el-table :data="typeTreeData" border stripe v-loading="typeLoading">
-            <el-table-column prop="type_id" label="ID" width="60"></el-table-column>
+          <el-table :data="typeTreeData" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="typeLoading" empty-text="暂无分类, 请先新增">
+            <el-table-column prop="type_id" label="ID" width="60" align="right" class-name="col-num"></el-table-column>
             <el-table-column label="分类名称" min-width="160">
               <template #default="s">
                 <span :style="s.row._isChild ? 'padding-left:22px;color:#606266' : 'font-weight:600'">
@@ -357,28 +370,30 @@
               </template>
             </el-table-column>
             <el-table-column label="英文标识" width="130">
-              <template #default="s"><span style="color:#909399">{{ s.row.type_en || '-' }}</span></template>
+              <template #default="s"><span class="text-sub">{{ s.row.type_en || '-' }}</span></template>
             </el-table-column>
             <el-table-column label="父分类" width="100">
               <template #default="s">
                 <el-tag v-if="s.row._isChild" size="small" type="info">{{ s.row.parent_name || '-' }}</el-tag>
-                <span v-else style="color:#909399">顶级</span>
+                <span v-else class="text-sub">顶级</span>
               </template>
             </el-table-column>
-            <el-table-column label="子分类" width="80" align="center">
+            <el-table-column label="子分类" width="80" align="right" class-name="col-num">
               <template #default="s">{{ s.row.child_count || 0 }}</template>
             </el-table-column>
-            <el-table-column label="视频数" width="80" align="center">
+            <el-table-column label="视频数" width="80" align="right" class-name="col-num">
               <template #default="s">{{ s.row.vod_count || 0 }}</template>
             </el-table-column>
-            <el-table-column prop="type_sort" label="排序" width="70"></el-table-column>
-            <el-table-column prop="type_status" label="状态" width="80">
+            <el-table-column prop="type_sort" label="排序" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column prop="type_status" label="状态" width="80" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row.type_status === 1 ? 'success' : 'info'" size="small">{{ s.row.type_status === 1 ? '启用' : '禁用' }}</el-tag></template>
             </el-table-column>
             <el-table-column label="操作" width="130" fixed="right">
               <template #default="s">
+                <div class="op-actions">
                 <el-button size="small" text type="primary" @click="openTypeEdit(s.row)">编辑</el-button>
                 <el-button size="small" text type="danger" @click="deleteType(s.row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -394,7 +409,7 @@
                 <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">输入分类名后点击「拼音」自动生成, 如「动作片」→ dongzuopian; 留空保存时也会自动生成。</div>
               </el-form-item>
               <el-form-item label="父分类">
-                <select v-model.number="typeForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:0;padding:0 8px;font-size:14px;background:#fff">
+                <select v-model.number="typeForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:8px;padding:0 8px;font-size:14px;background:#fff">
                   <option :value="0">顶级分类</option>
                   <option v-for="t in parentTypes" :key="t.type_id" :value="t.type_id">{{ t.type_name }}</option>
                 </select>
@@ -415,7 +430,7 @@
           <el-dialog v-model="batchDialog" title="批量新增分类" class="batch-dialog">
             <el-form label-width="72px">
               <el-form-item label="父分类">
-                <select v-model.number="batchForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:0;padding:0 8px;font-size:14px;background:#fff">
+                <select v-model.number="batchForm.type_pid" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:8px;padding:0 8px;font-size:14px;background:#fff">
                   <option :value="0">顶级分类</option>
                   <option v-for="t in parentTypes" :key="t.type_id" :value="t.type_id">{{ t.type_name }}</option>
                 </select>
@@ -467,40 +482,45 @@
           <div class="toolbar">
             <el-button type="warning" @click="openCollectEdit(null)">新增采集规则</el-button>
           </div>
-          <el-table :data="collects" border stripe v-loading="collectLoading">
-            <el-table-column prop="collect_id" label="ID" width="60"></el-table-column>
+          <el-table :data="collects" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="collectLoading" empty-text="暂无采集规则, 点击右上角新增">
+            <el-table-column prop="collect_id" label="ID" width="60" align="right" class-name="col-num"></el-table-column>
             <el-table-column prop="collect_name" label="规则名称" min-width="160"></el-table-column>
             <el-table-column prop="collect_url" label="接口地址" min-width="300" show-overflow-tooltip></el-table-column>
-            <el-table-column label="类型" width="80">
+            <el-table-column label="类型" width="80" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row.collect_type === 2 ? 'success' : 'primary'">{{ s.row.collect_type === 2 ? 'JSON' : 'XML' }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="定时采集" width="120">
+            <el-table-column label="自动采集" width="160">
               <template #default="s">
-                <el-tag v-if="s.row.collect_timer" size="small" type="warning">{{ s.row.collect_timer }}</el-tag>
-                <el-tag v-else-if="s.row.collect_interval" size="small" type="success">每{{ s.row.collect_interval }}小时</el-tag>
-                <span v-else style="color:#c0c4cc;font-size:12px">未设置</span>
+                <template v-if="scheduleSummary(s.row).on">
+                  <el-tag :type="scheduleSummary(s.row).mode === 'time' ? 'warning' : 'success'" size="small">{{ scheduleSummary(s.row).label }}</el-tag>
+                  <span style="color:#909399;font-size:12px;margin-left:4px">·{{ scheduleSummary(s.row).range }}</span>
+                </template>
+                <span v-else class="text-muted" style="font-size:12px">未启用</span>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="90" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row._running ? 'warning' : 'info'" size="small">{{ s.row._running ? '采集中' : '空闲' }}</el-tag></template>
             </el-table-column>
             <el-table-column label="操作" width="430" fixed="right">
               <template #default="s">
-                <el-button size="small" type="success" plain @click="openBindDialog(s.row)" style="margin-right:8px">绑定分类</el-button>
-                <el-dropdown size="small" style="margin-right:12px" @command="(cmd) => startCollect(s.row, cmd)" :disabled="s.row._running">
-                  <el-button size="small" type="warning" :disabled="s.row._running">
-                    {{ s.row._running ? '采集中' : '开始采集 ↓' }}
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item command="today">采集今日(增量)</el-dropdown-item>
-                      <el-dropdown-item command="week">采集本周</el-dropdown-item>
-                      <el-dropdown-item command="all" divided>采集全部</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
-                <el-button size="small" @click="openCollectEdit(s.row)">编辑</el-button>
-                <el-button size="small" type="danger" @click="deleteCollect(s.row)">删除</el-button>
+                <div class="op-actions" style="gap:6px">
+                  <el-button size="small" type="success" plain @click="openBindDialog(s.row)">绑定分类</el-button>
+                  <el-dropdown size="small" @command="(cmd) => startCollect(s.row, cmd)" :disabled="s.row._running">
+                    <el-button size="small" type="warning" :disabled="s.row._running">
+                      {{ s.row._running ? '采集中' : '开始采集 ↓' }}
+                    </el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="today">采集今日(增量)</el-dropdown-item>
+                        <el-dropdown-item command="week">采集本周</el-dropdown-item>
+                        <el-dropdown-item command="all" divided>采集全部</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                  <el-button size="small" @click="openCollectEdit(s.row)">编辑</el-button>
+                  <el-button size="small" type="danger" @click="deleteCollect(s.row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -549,26 +569,27 @@
             </el-select>
             <span style="margin-left:auto;color:#909399;font-size:12px">共 {{ logTotal }} 条</span>
           </div>
-          <el-table :data="collectLogs" border stripe v-loading="logLoading" size="small">
-            <el-table-column label="时间" width="160">
+          <el-table :data="collectLogs" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="logLoading" empty-text="暂无采集日志">
+            <el-table-column label="时间" width="160" class-name="col-time">
               <template #default="s">{{ formatTime(s.row.created_at) }}</template>
             </el-table-column>
             <el-table-column prop="rule_name" label="规则" min-width="120" show-overflow-tooltip></el-table-column>
-            <el-table-column label="动作" width="90">
+            <el-table-column label="动作" width="90" align="center" class-name="col-center">
               <template #default="s">
-                <el-tag size="small" :type="{'collect':'','timer_trigger':'warning','manual':'primary','resume':'warning','bind':'success'}[s.row.action] || 'info'">{{ {'collect':'采集','timer_trigger':'定时','manual':'手动','resume':'续采','bind':'绑定'}[s.row.action] || s.row.action }}</el-tag>
+                <el-tag size="small" :type="{'collect':'','timer_trigger':'warning','interval':'success','manual':'primary','resume':'warning','bind':'success','auto_interval':'success','retry':'danger'}[s.row.action] || 'info'">{{ {'collect':'采集','timer_trigger':'定时','interval':'间隔','manual':'手动','resume':'续采','bind':'绑定','auto_interval':'自动(旧)','retry':'重试'}[s.row.action] || s.row.action }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="70">
+            <el-table-column label="状态" width="70" align="center" class-name="col-center">
               <template #default="s">
                 <el-tag size="small" :type="{'success':'success','fail':'danger','running':'warning','stopped':'info'}[s.row.status] || 'info'">{{ {'success':'成功','fail':'失败','running':'运行','stopped':'已停止'}[s.row.status] || s.row.status }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="message" label="信息" min-width="180" show-overflow-tooltip></el-table-column>
-            <el-table-column label="详情" width="60">
+            <el-table-column label="详情" width="60" align="center" class-name="col-center">
               <template #default="s">
                 <el-button v-if="s.row.detail" size="small" text type="primary" @click="openLogDetail(s.row)">查看</el-button>
-                <span v-else style="color:#c0c4cc;font-size:12px">-</span>
+                <span v-else class="text-muted" style="font-size:12px">-</span>
               </template>
             </el-table-column>
           </el-table>
@@ -675,15 +696,29 @@
                 <el-input v-model="collectForm.collect_filter_actor" placeholder="逗号分隔, 演员名含词则丢弃, 如 张三,李四" />
                 <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=不过滤演员</div>
               </el-form-item>
-              <el-divider content-position="left"><span style="font-size:13px;color:#909399">定时采集</span></el-divider>
-              <el-form-item label="定时时间">
-                <el-input v-model="collectForm.collect_timer" placeholder="每天固定时间, 如 02:00 或 02:00,14:00" />
-                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=不定时; 填 HH:MM 每天到点自动采集, 多个时间点用逗号分隔</div>
+              <el-divider content-position="left"><span style="font-size:13px;color:#909399">自动采集</span></el-divider>
+              <el-form-item label="调度模式">
+                <el-radio-group v-model="scheduleMode">
+                  <el-radio value="off">不启用</el-radio>
+                  <el-radio value="time">每天定时</el-radio>
+                  <el-radio value="interval">间隔采集</el-radio>
+                </el-radio-group>
               </el-form-item>
-              <el-form-item label="间隔采集">
-                <el-input-number v-model="collectForm.collect_interval" :min="0" :max="720" />
-                <span style="color:#909399;font-size:12px;margin-left:8px">小时, 0=不启用</span>
-                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px;width:100%">每隔 N 小时自动采集一次(与定时时间二选一, 定时时间优先)</div>
+              <el-form-item label="定时时间" v-if="scheduleMode === 'time'">
+                <el-input v-model="collectForm.collect_timer" placeholder="如 02:00 或 02:00,14:00" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">每天到点自动采集, 多个时间点用逗号分隔, 格式 HH:MM</div>
+              </el-form-item>
+              <el-form-item label="间隔小时" v-if="scheduleMode === 'interval'">
+                <el-input-number v-model="collectForm.collect_interval" :min="1" :max="720" />
+                <span style="color:#909399;font-size:12px;margin-left:8px">每隔 N 小时自动采集一次</span>
+              </el-form-item>
+              <el-form-item label="采集范围" v-if="scheduleMode !== 'off'">
+                <el-radio-group v-model="collectForm.collect_auto_range">
+                  <el-radio value="today">今日增量(推荐)</el-radio>
+                  <el-radio value="week">本周</el-radio>
+                  <el-radio value="all">全部</el-radio>
+                </el-radio-group>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">自动采集(定时/间隔触发)时的采集范围, 每条规则独立设置; 手动「开始采集」可单独选范围</div>
               </el-form-item>
             </el-form>
             <template #footer>
@@ -713,14 +748,14 @@
               </template>
             </div>
 
-            <div v-if="!remoteTypes.length && !remoteTypesLoading" style="color:#909399;font-size:13px;line-height:1.8;background:#f5f7fa;padding:12px;border-radius:0">
+            <div v-if="!remoteTypes.length && !remoteTypesLoading" style="color:#909399;font-size:13px;line-height:1.8;background:#f5f7fa;padding:12px;border-radius:8px">
               请先点击「获取远程分类」读取资源站分类列表，然后为每个远程分类选择对应的本地分类。<br>
               未选择本地分类的远程分类不会被采集。
             </div>
             <div v-if="remoteTypesLoading" style="color:#909399;font-size:12px;padding:10px 0">正在抓取远程分类...</div>
 
             <!-- 配对表格: 远程分类 -> 本地分类 -->
-            <div v-if="remoteTypes.length" style="border:1px solid #ebeef5;border-radius:0;max-height:360px;overflow-y:auto">
+            <div v-if="remoteTypes.length" style="border:1px solid #ebeef5;border-radius:8px;max-height:360px;overflow-y:auto">
               <div v-for="(rt, idx) in remoteTypes" :key="rt.type_id || rt.type_name"
                 :style="'display:flex;align-items:center;gap:10px;padding:7px 12px;' + (idx % 2 ? 'background:#fafafa;' : '')">
                 <span style="width:16px;text-align:center;color:#c0c4cc;font-size:12px">{{ idx + 1 }}</span>
@@ -750,25 +785,28 @@
           <div class="page-title">播放器管理</div>
           <div class="toolbar">
             <el-button type="warning" @click="openPlayerEdit(null)">新增播放器</el-button>
-            <span style="color:#909399;font-size:13px">通过标识(flag)关联视频播放线路, 如 m3u8 / qq / qiyi</span>
+            <span style="color:#909399;font-size:13px">线路标识(flag)必须在此添加并启用, 前台才会展示并允许播放; 如 m3u8 / qq / qiyi</span>
           </div>
-          <el-table :data="players" border stripe v-loading="playerLoading">
-            <el-table-column prop="player_id" label="ID" width="60"></el-table-column>
+          <el-table :data="players" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="playerLoading" empty-text="暂无播放器, 请先新增">
+            <el-table-column prop="player_id" label="ID" width="60" align="right" class-name="col-num"></el-table-column>
             <el-table-column prop="player_name" label="播放器名称" min-width="140"></el-table-column>
-            <el-table-column prop="player_flag" label="flag" width="120">
+            <el-table-column prop="player_flag" label="flag" width="120" align="center" class-name="col-center">
               <template #default="s"><el-tag size="small" type="primary">{{ s.row.player_flag }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="类型" width="110">
+            <el-table-column label="类型" width="110" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row.player_type === 1 ? 'warning' : 'info'" size="small">{{ s.row.player_type === 1 ? '需解析' : '通用' }}</el-tag></template>
             </el-table-column>
-            <el-table-column prop="player_sort" label="排序" width="70"></el-table-column>
-            <el-table-column label="状态" width="80">
+            <el-table-column prop="player_sort" label="排序" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column label="状态" width="80" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row.player_status === 1 ? 'success' : 'info'" size="small">{{ s.row.player_status === 1 ? '启用' : '禁用' }}</el-tag></template>
             </el-table-column>
             <el-table-column label="操作" width="130" fixed="right">
               <template #default="s">
-                <el-button size="small" text type="primary" @click="openPlayerEdit(s.row)">编辑</el-button>
-                <el-button size="small" text type="danger" @click="deletePlayer(s.row)">删除</el-button>
+                <div class="op-actions">
+                  <el-button size="small" text type="primary" @click="openPlayerEdit(s.row)">编辑</el-button>
+                  <el-button size="small" text type="danger" @click="deletePlayer(s.row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -778,7 +816,7 @@
               <el-form-item label="播放器名称" required><el-input v-model="playerForm.player_name" placeholder="如: 超快M3U8" /></el-form-item>
               <el-form-item label="flag标识" required>
                 <el-input v-model="playerForm.player_flag" placeholder="如 m3u8 / qq / qiyi" />
-                <div style="color:#909399;font-size:12px;margin-top:4px">与视频「播放源」字段中的线路标识对应, 用于前台显示线路名称</div>
+                <div style="color:#909399;font-size:12px;margin-top:4px">与视频「播放源」字段中的线路标识对应; 未配置或禁用的线路前台不展示、不可播放</div>
               </el-form-item>
               <el-form-item label="类型">
                 <el-radio-group v-model="playerForm.player_type">
@@ -789,6 +827,12 @@
               <el-form-item label="排序"><el-input-number v-model="playerForm.player_sort" :min="0" /></el-form-item>
               <el-form-item label="状态">
                 <el-switch v-model="playerForm.player_status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+              </el-form-item>
+              <el-form-item label="播放器代码">
+                <el-input v-model="playerForm.player_code" type="textarea" :rows="4" placeholder="可选, 兼容苹果CMS的 player_code; 前台使用内置 HLS 播放器, 此处仅存储" />
+              </el-form-item>
+              <el-form-item label="解析接口">
+                <el-input v-model="playerForm.player_parse" placeholder="可选, 兼容苹果CMS的 player_parse(解析地址)" />
               </el-form-item>
               <el-form-item label="说明"><el-input v-model="playerForm.player_info" placeholder="可选备注" /></el-form-item>
             </el-form>
@@ -808,17 +852,6 @@
               <el-form-item label="站点名称"><el-input v-model="settings.site_name" /></el-form-item>
               <el-form-item label="站点关键字"><el-input v-model="settings.site_keywords" /></el-form-item>
               <el-form-item label="站点描述"><el-input v-model="settings.site_desc" type="textarea" :rows="2" /></el-form-item>
-              <el-form-item label="自动采集间隔(分)">
-                <el-input-number v-model="collectInterval" :min="0"></el-input-number>
-                <div style="color:#909399;font-size:12px">0 表示关闭自动采集; 填 30 表示每 30 分钟自动采集全部规则(同一时间只允许一个任务运行)</div>
-              </el-form-item>
-              <el-form-item label="自动采集模式" v-if="collectInterval > 0">
-                <el-radio-group v-model="settings.collect_interval_mode">
-                  <el-radio value="today">采集今日(增量, 推荐)</el-radio>
-                  <el-radio value="week">采集本周</el-radio>
-                  <el-radio value="all">采集全部</el-radio>
-                </el-radio-group>
-              </el-form-item>
             </el-form>
           </el-card>
 
@@ -913,7 +946,8 @@
               <span style="font-weight:600">前台主题模板</span>
               <span style="color:#909399;font-size:12px;margin-left:12px">模板位于程序运行目录 templates/ 下, 第三方模板解压到该目录即可被识别, 切换后立即生效无需重启</span>
             </template>
-            <el-table :data="themes" v-loading="themeLoading" border stripe>
+            <el-table :data="themes" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+              v-loading="themeLoading" border stripe empty-text="templates 目录下暂无可用模板">
               <el-table-column prop="title" label="主题名称" min-width="180">
                 <template #default="s">
                   <strong>{{ s.row.title }}</strong>
@@ -921,13 +955,13 @@
                 </template>
               </el-table-column>
               <el-table-column prop="name" label="目录名" width="120"></el-table-column>
-              <el-table-column prop="version" label="版本" width="80"></el-table-column>
+              <el-table-column prop="version" label="版本" width="80" align="center" class-name="col-center"></el-table-column>
               <el-table-column prop="author" label="作者" width="120"></el-table-column>
               <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip></el-table-column>
-              <el-table-column label="操作" width="100" fixed="right">
+              <el-table-column label="操作" width="100" fixed="right" align="center" class-name="col-center">
                 <template #default="s">
                   <el-button v-if="!s.row.current" type="primary" size="small" @click="switchTheme(s.row)">启用</el-button>
-                  <span v-else style="color:#67c23a;font-size:12px">使用中</span>
+                  <span v-else class="text-success" style="color:#67c23a;font-size:12px">使用中</span>
                 </template>
               </el-table-column>
             </el-table>
@@ -1053,25 +1087,28 @@
             <span class="spacer"></span>
             <el-button type="warning" @click="openActorEdit(null)">新增演员</el-button>
           </div>
-          <el-table :data="actors" border stripe v-loading="actorLoading">
-            <el-table-column prop="actor_id" label="ID" width="70"></el-table-column>
-            <el-table-column label="头像" width="70">
-              <template #default="s"><img :src="s.row.actor_pic || picHolder" style="width:40px;height:54px;object-fit:cover;background:#eee"></template>
+          <el-table :data="actors" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="actorLoading" empty-text="暂无演员, 点击右上角新增">
+            <el-table-column prop="actor_id" label="ID" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column label="头像" width="70" align="center" class-name="col-center">
+              <template #default="s"><img :src="s.row.actor_pic || picHolder" class="vod-poster" style="width:40px;height:54px;box-shadow:none" /></template>
             </el-table-column>
             <el-table-column prop="actor_name" label="姓名" min-width="140" show-overflow-tooltip></el-table-column>
-            <el-table-column label="性别" width="70">
+            <el-table-column label="性别" width="70" align="center" class-name="col-center">
               <template #default="s">{{ ['女','男','其他'][s.row.actor_sex] || '-' }}</template>
             </el-table-column>
             <el-table-column prop="actor_area" label="地区" width="90"></el-table-column>
-            <el-table-column prop="actor_hits" label="人气" width="90"></el-table-column>
-            <el-table-column prop="actor_score" label="评分" width="70"></el-table-column>
-            <el-table-column label="状态" width="80">
+            <el-table-column prop="actor_hits" label="人气" width="90" align="right" class-name="col-num"></el-table-column>
+            <el-table-column prop="actor_score" label="评分" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column label="状态" width="80" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row.actor_status===1?'success':'warning'" size="small">{{ s.row.actor_status===1?'已审':'待审' }}</el-tag></template>
             </el-table-column>
             <el-table-column label="操作" width="130" fixed="right">
               <template #default="s">
-                <el-button size="small" text type="primary" @click="openActorEdit(s.row)">编辑</el-button>
-                <el-button size="small" text type="danger" @click="deleteActor(s.row)">删除</el-button>
+                <div class="op-actions">
+                  <el-button size="small" text type="primary" @click="openActorEdit(s.row)">编辑</el-button>
+                  <el-button size="small" text type="danger" @click="deleteActor(s.row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -1106,16 +1143,17 @@
             <el-button type="primary" :loading="dbOptimizing" @click="optimizeAllTables">优化全部表</el-button>
             <span style="color:#909399;font-size:13px">共 {{ dbTables.length }} 个表</span>
           </div>
-          <el-table :data="dbTables" border stripe v-loading="dbLoading">
+          <el-table :data="dbTables" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="dbLoading" empty-text="暂无数据表">
             <el-table-column prop="name" label="表名" min-width="200" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="engine" label="引擎" width="100"></el-table-column>
-            <el-table-column prop="rows" label="行数" width="100">
+            <el-table-column prop="engine" label="引擎" width="100" align="center" class-name="col-center"></el-table-column>
+            <el-table-column prop="rows" label="行数" width="100" align="right" class-name="col-num">
               <template #default="s">{{ formatNum(s.row.rows) }}</template>
             </el-table-column>
-            <el-table-column label="大小(MB)" width="110">
+            <el-table-column label="大小(MB)" width="110" align="right" class-name="col-num">
               <template #default="s">{{ s.row.size_mb.toFixed(2) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="100">
+            <el-table-column label="操作" width="100" align="center" class-name="col-center">
               <template #default="s">
                 <el-button size="small" text type="primary" :loading="s.row._optimizing" @click="optimizeTable(s.row)">优化</el-button>
               </template>

@@ -8,7 +8,12 @@
   --mx-primary: #e50914; --mx-primary-gradient: linear-gradient(90deg,#ff711f,#e50914);
   --mx-bg: #f5f6f8; --mx-bg-card: #ffffff; --mx-bg-header: #f0f1f3;
   --mx-text: #303133; --mx-text-sub: #909399; --mx-border: #e4e7ed;
-  --mx-radius: 0;
+  --mx-radius: 10px;
+  --mx-radius-sm: 8px;
+  --mx-radius-xs: 6px;
+  --mx-shadow-sm: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  --mx-shadow-md: 0 4px 12px rgba(16,24,40,.08);
+  --mx-shadow-lg: 0 12px 32px rgba(16,24,40,.12);
   /* 深色管理后台变量 */
   --admin-dark: #1d1e26;
   --admin-dark-hover: #262833;
@@ -25,10 +30,10 @@
   --el-color-primary-light-8: #ffceb8;
   --el-color-primary-light-9: #ffe6d6;
   --el-color-primary-dark-2: #c00810;
-  --el-border-radius-base: 0 !important;
-  --el-border-radius-small: 0 !important;
-  --el-border-radius-round: 0 !important;
-  --el-border-radius-circle: 100% !important;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-border-radius-round: 20px;
+  --el-border-radius-circle: 100%;
   --el-fill-color-blank: #ffffff;
   /* 表单紧凑变量 */
   --form-label-w: 72px;
@@ -46,20 +51,23 @@ body {
   background: var(--mx-bg); color: var(--mx-text); font-size: 14px; line-height: 1.6;
   box-sizing: border-box;
 }
+/* ---- 统一圆角体系(现代柔和风) ----
+   基础控件用 8px, 小控件 6px; 卡片/弹窗/表格容器用更大的 12px */
 .el-button, .el-input__wrapper, .el-textarea__inner, .el-select .el-input__wrapper,
-.el-table, .el-table th.el-table__cell, .el-table tr, .el-table__inner-wrapper,
-.el-pager li, .el-pagination button, .el-dropdown-menu,
-.el-menu, .el-sub-menu, .el-menu-item, .el-tabs__item, .el-tabs__nav-wrap::after,
-.el-switch, .el-input-number, .el-cascader, .el-date-editor, .el-time-panel,
-.el-upload, .el-calendar-table, .el-slider__runway,
-.el-color-picker__trigger, .el-transfer-panel,
-.el-alert, .el-progress-bar__outer, .el-tooltip__popper {
-  border-radius: 0 !important;
+.el-input-number, .el-cascader, .el-date-editor, .el-color-picker__trigger,
+.el-switch, .el-time-panel, .el-upload, .el-progress-bar__outer, .el-slider__runway {
+  border-radius: var(--el-border-radius-base) !important;
 }
-.el-card, .el-dialog, .el-drawer, .el-message-box, .el-upload-dragger { border-radius: 0 !important; }
+.el-dropdown-menu, .el-tooltip__popper, .el-alert, .el-transfer-panel, .el-pager li,
+.el-pagination button { border-radius: var(--el-border-radius-base) !important; }
+.el-menu, .el-sub-menu, .el-menu-item, .el-tabs__item, .el-calendar-table {
+  border-radius: var(--mx-radius-sm) !important;
+}
+.el-card, .el-dialog, .el-drawer, .el-message-box, .el-upload-dragger { border-radius: 12px !important; }
 .el-slider__button { border-radius: 50% !important; }
-.el-checkbox__inner, .el-tag { border-radius: 0 !important; }
+.el-checkbox__inner { border-radius: 4px !important; }
 .el-radio__inner { border-radius: 50% !important; }
+.el-tag { border-radius: var(--mx-radius-xs) !important; }
 .el-button--primary,
 .el-button--primary:hover,
 .el-button--primary:focus,
@@ -80,9 +88,9 @@ body {
 .el-button--danger:hover { transform: translateY(-1px); }
 .el-input__wrapper, .el-textarea__inner { border: 1px solid var(--mx-border); background: #fff; box-shadow: none !important; }
 .el-input__wrapper.is-focus { border-color: var(--mx-primary) !important; box-shadow: none !important; }
-.el-card { border: 1px solid var(--mx-border) !important; box-shadow: none !important; background: #fff; }
+.el-card { border: 1px solid var(--mx-border) !important; box-shadow: var(--mx-shadow-sm) !important; background: #fff; }
 .el-card__header { border-bottom: 1px solid var(--mx-border) !important; background: var(--mx-bg-header) !important; padding: 12px 20px !important; font-weight: 600; font-size: 14px; color: #222; }
-.el-dialog { border: 1px solid var(--mx-border); box-shadow: 0 6px 24px rgba(0,0,0,.08); }
+.el-dialog { border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-lg); }
 .el-dialog__header { background: var(--mx-bg-header); border-bottom: 1px solid var(--mx-border); padding: 14px 20px !important; margin-right: 0 !important; }
 .el-dialog__body { padding: 20px !important; }
 .el-dialog__footer { padding: 14px 20px !important; border-top: 1px solid var(--mx-border); }
@@ -108,6 +116,65 @@ body {
 .el-tag--danger  { background: #fff1f0; border-color: #ffa39e; color: #cf1322; }
 .el-tag--info    { background: #f5f7fa; border-color: #d9d9d9; color: #595959; }
 .el-tag--primary { background: linear-gradient(90deg,#fff0ec,#ffe6d6); border-color: #ffb599; color: var(--mx-primary); }
+
+/* ========== 表格统一增强(.admin-table) ==========
+   圆角容器 + 浅色表头 + 柔和斑马纹 + 数字等宽右对齐 + 横向滚动适配 */
+.admin-table.el-table {
+  --el-table-border-color: #edf0f3;
+  --el-table-header-bg-color: #fafbfc;
+  --el-table-row-hover-bg-color: #fff7f1;
+  border: 1px solid var(--mx-border);
+  border-radius: 12px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--mx-shadow-sm);
+}
+.admin-table.el-table .el-table__cell { padding: 11px 14px; }
+.admin-table.el-table th.el-table__cell {
+  background: #fafbfc !important; color: #4b5563;
+  font-weight: 600; font-size: 13px; letter-spacing: .2px;
+  border-bottom: 1px solid #e9ecef !important;
+}
+.admin-table.el-table--border .el-table__cell { border-right-color: #f1f3f5; }
+/* 斑马纹: 比默认更淡, 与 hover 拉开层次 */
+.admin-table.el-table .el-table__row--striped > td.el-table__cell { background: #fcfcfd !important; }
+.admin-table.el-table .el-table__row:hover > td.el-table__cell { background: #fff7f1 !important; }
+.admin-table.el-table .el-table__row--striped:hover > td.el-table__cell { background: #fff7f1 !important; }
+/* 固定列投影, 横向滚动时区分层级 */
+.admin-table .el-table-fixed-column--right { box-shadow: -6px 0 12px -6px rgba(0,0,0,.08); }
+.admin-table .el-table-fixed-column--left { box-shadow: 6px 0 12px -6px rgba(0,0,0,.08); }
+/* 数字列: 右对齐 + 等宽数字(表格已开 tabular-nums), 表头与数据行一起对齐 */
+.admin-table.el-table th.col-num > .cell,
+.admin-table.el-table td.col-num > .cell { text-align: right; }
+.admin-table.el-table th.col-center > .cell,
+.admin-table.el-table td.col-center > .cell { text-align: center; }
+/* 表头统一底色: 同时作用于 th 与 thead tr, 避免被 tr 背景覆盖 */
+.admin-table.el-table thead tr,
+.admin-table.el-table thead th.el-table__cell { background: #fafbfc !important; }
+/* 单元格内文本色阶 */
+.admin-table .cell .text-sub { color: #909399; }
+.admin-table .cell .text-muted { color: #c0c4cc; }
+/* 操作列: 紧凑按钮组 */
+.admin-table .cell .el-button + .el-button { margin-left: 2px; }
+.admin-table .op-actions { display: flex; gap: 2px; align-items: center; flex-wrap: nowrap; }
+.admin-table .op-actions .el-button { padding: 4px 7px; }
+/* 海报缩略图统一规格 */
+.vod-poster {
+  display: block; width: 52px; height: 70px; object-fit: cover;
+  border-radius: 6px; background: #f1f3f5; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(16,24,40,.12);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.vod-poster:hover { transform: scale(1.06); box-shadow: 0 8px 18px rgba(16,24,40,.22); }
+/* 空状态 */
+.admin-table .el-table__empty-block { padding: 32px 0; }
+.admin-table .el-table__empty-text { color: #9aa0a6; font-size: 13px; }
+/* 密度档位微调(Element size 只调行高, 这里补单元格内边距) */
+.admin-table.el-table--small .el-table__cell { padding: 6px 10px; }
+.admin-table.el-table--large .el-table__cell { padding: 15px 16px; }
+/* 表格外层横向滚动容器 */
+.table-scroll { width: 100%; overflow-x: auto; }
+.table-scroll::-webkit-scrollbar { height: 8px; }
 .el-pagination.is-background .el-pager li:not(.is-active) { background: #fff; border: 1px solid var(--mx-border); color: #555; padding: 0 12px; }
 .el-pagination.is-background .el-pager li.is-active { background: linear-gradient(90deg,#ff711f,#e50914); border-color: transparent; color: #fff; }
 .el-tabs__item.is-active { color: var(--mx-primary) !important; }
@@ -361,7 +428,7 @@ body {
 .breadcrumb { display: none; }
 /* 内容卡片容器: 包裹表格/列表区域 */
 .content-card {
-  background: #fff; border: 1px solid var(--mx-border); border-radius: 0;
+  background: #fff; border: 1px solid var(--mx-border); border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0,0,0,.04); margin-bottom: 20px;
 }
 .content-card .card-header {
@@ -392,7 +459,7 @@ body {
 .menu-group-title .arrow.collapsed { transform: rotate(-90deg); }
 .menu-item {
   margin: 1px 6px; padding: 8px 10px 8px 34px; cursor: pointer; font-size: 13px;
-  color: var(--admin-dark-text); transition: all .15s; border-radius: 3px;
+  color: var(--admin-dark-text); transition: all .15s; border-radius: 7px;
   display: flex; align-items: center; gap: 8px;
   box-sizing: border-box; position: relative;
 }
@@ -541,9 +608,26 @@ body {
   .tab-bar { padding: 0 4px; }
   .tab-item { padding: 0 10px; font-size: 12px; }
 }
-/* ===== 直角硬朗风：统一抹平圆角（保留圆形控件） ===== */
+/* ===== 柔和圆角统一(覆盖个别组件单独写死的直角) ===== */
 .login-card, .login-card::before, .login-input, .login-btn,
 .stat-card, .chart-card,
 .bar-row .bar-track, .bar-row .bar-fill, .task-item, .module-header {
-  border-radius: 0 !important;
+  border-radius: 12px;
 }
+.login-input, .login-btn { border-radius: 8px; }
+.bar-row .bar-track, .bar-row .bar-fill { border-radius: 7px; }
+.stat-card, .chart-card { border-radius: 12px; }
+.task-item { border-radius: 10px; }
+.module-header { border-radius: 12px 12px 0 0; }
+/* 采集日志/任务等容器与卡片保持一致的圆角与阴影 */
+.content-card { border-radius: 12px; box-shadow: var(--mx-shadow-sm); overflow: hidden; }
+.content-card .card-header { border-radius: 12px 12px 0 0; }
+.live-collect-log { border-radius: 10px; }
+.task-item:hover { box-shadow: var(--mx-shadow-md); }
+
+/* 顶部 header 内的表格密度切换(深色背景适配) */
+.header-right .density-dropdown .el-button {
+  color: #d5d8de !important; font-size: 12px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+}
+.header-right .density-dropdown .el-button:hover { color: #fff !important; background: rgba(255,255,255,.14); }

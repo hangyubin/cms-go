@@ -112,7 +112,7 @@ function adminData(ctx) {
     if (!typeID) { elMsg('请先在分类筛选中选择要删除的分类', 'warning'); return; }
     const tname = typeMap.value[typeID] || ('#' + typeID);
     await ElementPlus.ElMessageBox.confirm(
-      `确认删除分类「${tname}」下的全部视频数据? 此操作不可恢复!`, '危险操作', { type: 'error', confirmButtonText: '确认删除' });
+      `确认删除分类「${tname}」及其子分类下的全部视频数据? 此操作不可恢复!`, '危险操作', { type: 'error', confirmButtonText: '确认删除' });
     const status = vodQuery.value.status;
     const q = new URLSearchParams({ type_id: typeID });
     if (status) q.set('status', status);

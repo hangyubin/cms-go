@@ -53,15 +53,42 @@ function adminCollect(ctx) {
   startTaskPolling();
 
   const collectDialog = ref(false);
-  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0 });
+  const scheduleMode = ref('off'); // 调度模式: off 不启用 / time 每天定时 / interval 间隔采集
+  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0, collect_auto_range: 'today' });
   const collectForm = ref(emptyCollect());
+  const rangeLabel = (r) => ({ today: '今日', week: '本周', all: '全部' })[r] || '今日';
+  // 调度摘要(供表格列展示): { on, mode, label, range }
+  const scheduleSummary = (row) => {
+    if (row.collect_timer && String(row.collect_timer).trim()) {
+      return { on: true, mode: 'time', label: String(row.collect_timer).trim(), range: rangeLabel(row.collect_auto_range) };
+    }
+    if (Number(row.collect_interval) > 0) {
+      return { on: true, mode: 'interval', label: '每' + row.collect_interval + '小时', range: rangeLabel(row.collect_auto_range) };
+    }
+    return { on: false, mode: 'off', label: '', range: '' };
+  };
   const openCollectEdit = (row) => {
-    collectForm.value = row ? { ...row } : emptyCollect();
+    collectForm.value = row ? { ...row, collect_auto_range: row.collect_auto_range || 'today' } : emptyCollect();
+    const f = collectForm.value;
+    if (f.collect_timer && String(f.collect_timer).trim()) scheduleMode.value = 'time';
+    else if (Number(f.collect_interval) > 0) scheduleMode.value = 'interval';
+    else scheduleMode.value = 'off';
     collectDialog.value = true;
   };
   const saveCollect = async () => {
     if (!collectForm.value.collect_name || !collectForm.value.collect_url) { elMsg('名称和接口地址不能为空', 'warning'); return; }
-    const r = await http('/collect', { method: 'POST', body: JSON.stringify(collectForm.value) });
+    const f = collectForm.value;
+    // 按调度模式归一化(后端保存层会再校验一次), 确保只提交当前模式对应的字段, 避免 timer/interval 同时存在
+    if (scheduleMode.value === 'time') {
+      f.collect_interval = 0;
+      if (!f.collect_timer || !String(f.collect_timer).trim()) { elMsg('请填写定时时间', 'warning'); return; }
+    } else if (scheduleMode.value === 'interval') {
+      f.collect_timer = '';
+      if (!Number(f.collect_interval) || Number(f.collect_interval) < 1) { elMsg('间隔小时数需大于 0', 'warning'); return; }
+    } else {
+      f.collect_timer = ''; f.collect_interval = 0;
+    }
+    const r = await http('/collect', { method: 'POST', body: JSON.stringify(f) });
     if (r.code === 0) { elMsg('保存成功'); collectDialog.value = false; loadCollects(); }
     else elMsg(r.msg, 'error');
   };
@@ -303,7 +330,7 @@ function adminCollect(ctx) {
   };
 
   const api = {
-    collects, collectLoading, loadCollects, collectDialog, collectForm, openCollectEdit, saveCollect, deleteCollect,
+    collects, collectLoading, loadCollects, collectDialog, collectForm, scheduleMode, scheduleSummary, rangeLabel, openCollectEdit, saveCollect, deleteCollect,
     bindDialog, bindRule, openBindDialog, fetchRemoteTypes, setBind,
     remoteTypes, remoteTypesLoading, typeBind, bindAllType, bindAllSame, clearAllBind, smartBind, boundCount, typeValid,
     startCollect, stopCollect, clearTasks, resumeTask, tasks, loadTasks, viewTask, statusText, statusTag, taskProgress, modeText,
