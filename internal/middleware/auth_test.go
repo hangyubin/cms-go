@@ -66,6 +66,20 @@ func TestAuthRequired_InvalidCases(t *testing.T) {
 	}
 }
 
+func TestAuthRequired_AlgNoneRejected(t *testing.T) {
+	// 构造 alg=none 的未签名 token, 必须被拒绝(防止算法切换攻击)
+	claims := jwt.MapClaims{"aid": 9, "name": "hacker", "exp": time.Now().Add(time.Hour).Unix()}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodNone, claims).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatalf("生成 none token 失败: %v", err)
+	}
+	c, w := newAuthContext("Bearer " + token)
+	AuthRequired()(c)
+	if !c.IsAborted() || w.Code != http.StatusUnauthorized {
+		t.Fatalf("alg=none token 应返回 401, aborted=%v code=%d", c.IsAborted(), w.Code)
+	}
+}
+
 func TestAuthRequired_ExpiredToken(t *testing.T) {
 	claims := jwt.MapClaims{
 		"aid":  8,

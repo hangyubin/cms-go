@@ -14,6 +14,18 @@ import (
 	"iycms/internal/theme"
 )
 
+// PublicError 标记可安全暴露给前台访客的错误消息。
+// handler 对前台公开接口使用 FailErr: 命中 PublicError 时展示其消息,
+// 其余(数据库/内部)错误记录日志并返回通用提示, 避免泄露表名/SQL 等内部细节。
+type PublicError struct {
+	Msg string
+}
+
+func (e *PublicError) Error() string { return e.Msg }
+
+// NewPublic 构造一条可公开的错误消息
+func NewPublic(msg string) error { return &PublicError{Msg: msg} }
+
 // FrontService 前台业务服务
 type FrontService struct {
 	db    *gorm.DB
@@ -24,9 +36,60 @@ func NewFrontService(db *gorm.DB) *FrontService {
 	return &FrontService{db: db, cache: cache.Default}
 }
 
-// DB 暴露数据库实例
-func (s *FrontService) DB() *gorm.DB {
-	return s.db
+// TypeAccessible 判断视频分类是否可访问(存在 / 视频模块 / 已启用)。
+// 用于详情/播放页直链防护, 实时查库不走缓存, 与列表页拦截语义一致。
+func (s *FrontService) TypeAccessible(typeID int) bool {
+	if typeID <= 0 {
+		return false
+	}
+	var t model.Type
+	return s.db.Where("type_id = ? AND type_mid = 1 AND type_status = 1", typeID).First(&t).Error == nil
+}
+
+// GetVodBrief 取视频简要信息(仅 id/名称), 用于播放上报等轻量场景
+func (s *FrontService) GetVodBrief(id int) (*model.Vod, error) {
+	var vod model.Vod
+	if err := s.db.Model(&model.Vod{}).Select("vod_id, vod_name").First(&vod, id).Error; err != nil {
+		return nil, err
+	}
+	return &vod, nil
+}
+
+// TypePageMeta 列表页分类元信息(供 SSR 渲染, 避免 handler 直连 DB)
+type TypePageMeta struct {
+	TypeName       string
+	ParentID       int
+	ResolvedTypeID int
+	Children       []model.Type
+	Disabled       bool // 分类被禁用(handler 应重定向到首页); 分类不存在时按"全部影片"展示
+}
+
+// GetTypePageMeta 解析列表页所需的分类信息: 名称 / 父子归属 / 启用子分类。
+func (s *FrontService) GetTypePageMeta(typeID int) TypePageMeta {
+	meta := TypePageMeta{TypeName: "全部影片"}
+	if typeID <= 0 {
+		return meta
+	}
+	var t model.Type
+	if err := s.db.First(&t, typeID).Error; err != nil {
+		return meta // 分类不存在: 保持原行为, 按"全部影片"展示不重定向
+	}
+	// 禁用分类不允许通过直链访问, 与前台导航隐藏的行为保持一致
+	if t.TypeStatus == 0 {
+		meta.Disabled = true
+		return meta
+	}
+	meta.TypeName = t.TypeName
+	if t.TypePid != 0 {
+		meta.ParentID = t.TypePid
+		meta.ResolvedTypeID = typeID
+	} else {
+		meta.ParentID = typeID
+		meta.ResolvedTypeID = typeID
+		s.db.Where("type_pid = ? AND type_status = 1", typeID).
+			Order("type_sort ASC").Find(&meta.Children)
+	}
+	return meta
 }
 
 // PlayerConfig 前台播放器配置(公开读取)
@@ -99,12 +162,12 @@ func (s *FrontService) GetHome(cfg *theme.Config) (*HomeData, error) {
 	if cfg == nil {
 		cfg = theme.DefaultConfig()
 	}
-	if v, ok := s.cache.Get("home"); ok {
+	if v, ok := s.cache.Get(cache.KeyHome); ok {
 		if home, ok := v.(*HomeData); ok {
 			return home, nil
 		}
 		// 缓存类型异常时删除并重新构建, 避免断言失败 panic
-		s.cache.Del("home")
+		s.cache.InvalidateHome()
 	}
 	home := &HomeData{}
 
@@ -200,7 +263,7 @@ func (s *FrontService) GetHome(cfg *theme.Config) (*HomeData, error) {
 		q.Find(&home.Slides)
 	}
 
-	s.cache.Set("home", home)
+	s.cache.Set(cache.KeyHome, home)
 	return home, nil
 }
 
@@ -233,11 +296,11 @@ func typesSortSQL(sort string) string {
 
 // GetTypes 分类树(带缓存)
 func (s *FrontService) GetTypes() ([]TypeItem, error) {
-	if v, ok := s.cache.Get("types_tree"); ok {
+	if v, ok := s.cache.Get(cache.KeyTypesTree); ok {
 		if list, ok := v.([]TypeItem); ok {
 			return list, nil
 		}
-		s.cache.Del("types_tree")
+		s.cache.InvalidateTypes()
 	}
 	var parents []model.Type
 	if err := s.db.Where("type_mid = ? AND type_pid = 0 AND type_status = 1", 1).
@@ -251,7 +314,7 @@ func (s *FrontService) GetTypes() ([]TypeItem, error) {
 			Order("type_sort ASC").Find(&item.Children)
 		result = append(result, item)
 	}
-	s.cache.Set("types_tree", result)
+	s.cache.Set(cache.KeyTypesTree, result)
 	return result, nil
 }
 
@@ -420,7 +483,7 @@ func (s *FrontService) Detail(id int) (*model.Vod, []model.PlayGroup, error) {
 	var vod model.Vod
 	if err := s.db.First(&vod, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil, errors.New("视频不存在")
+			return nil, nil, NewPublic("视频不存在")
 		}
 		return nil, nil, err
 	}
@@ -488,7 +551,7 @@ func (s *FrontService) Relate(vodID, typeID int, limit int) []model.Vod {
 func (s *FrontService) Search(keyword string, q ListQuery) (*PageData, []model.Vod, error) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
-		return nil, nil, errors.New("搜索关键词不能为空")
+		return nil, nil, NewPublic("搜索关键词不能为空")
 	}
 	if q.Page <= 0 {
 		q.Page = 1
@@ -612,7 +675,7 @@ func (s *FrontService) ActorDetail(id int) (*model.Actor, error) {
 	var actor model.Actor
 	if err := s.db.First(&actor, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("演员不存在")
+			return nil, NewPublic("演员不存在")
 		}
 		return nil, err
 	}
@@ -656,7 +719,7 @@ func (s *FrontService) SearchHot(limit int) []string {
 	if limit > 30 {
 		limit = 30
 	}
-	if v, ok := s.cache.Get("search_hot"); ok {
+	if v, ok := s.cache.Get(cache.KeySearchHot); ok {
 		if list, ok := v.([]string); ok {
 			return list
 		}
@@ -681,7 +744,7 @@ func (s *FrontService) SearchHot(limit int) []string {
 			break
 		}
 	}
-	s.cache.Set("search_hot", out)
+	s.cache.Set(cache.KeySearchHot, out)
 	return out
 }
 

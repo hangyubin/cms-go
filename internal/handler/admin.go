@@ -3,7 +3,6 @@ package handler
 import (
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -36,31 +35,17 @@ func (h *AdminHandler) Login(c *gin.Context) {
 		Fail(c, "请输入用户名和密码")
 		return
 	}
-	var admin model.Admin
-	if err := h.svc.DB().Where("admin_name = ?", req.Username).First(&admin).Error; err != nil {
-		// 不区分"用户不存在/密码错误", 防止用户名枚举
-		Fail(c, "用户名或密码错误")
+	id, name, err := h.svc.Login(req.Username, req.Password, c.ClientIP())
+	if err != nil {
+		Fail(c, err.Error())
 		return
 	}
-	if !admin.CheckPassword(req.Password) {
-		Fail(c, "用户名或密码错误")
-		return
-	}
-	if admin.AdminStatus != 1 {
-		Fail(c, "账号已被禁用")
-		return
-	}
-	token, err := middleware.GenerateToken(admin.AdminID, admin.AdminName)
+	token, err := middleware.GenerateToken(id, name)
 	if err != nil {
 		Fail(c, "生成 token 失败")
 		return
 	}
-	// 更新最后登录
-	h.svc.DB().Model(&admin).Updates(map[string]interface{}{
-		"admin_last_login_time": time.Now().Unix(),
-		"admin_last_login_ip":   c.ClientIP(),
-	})
-	OK(c, gin.H{"token": token, "name": admin.AdminName})
+	OK(c, gin.H{"token": token, "name": name})
 }
 
 // LoginConfig 登录页外观配置(公开接口, 登录前可访问: 背景预设 + 自定义主题色)
@@ -107,46 +92,15 @@ func (h *AdminHandler) ChangePassword(c *gin.Context) {
 
 // Dashboard 统计面板
 func (h *AdminHandler) Dashboard(c *gin.Context) {
-	db := h.svc.DB()
-	var vodCount, typeCount, actorCount, taskCount int64
-	db.Model(&model.Vod{}).Count(&vodCount)
-	db.Model(&model.Type{}).Count(&typeCount)
-	db.Model(&model.Actor{}).Count(&actorCount)
-	db.Model(&model.CollectTask{}).Count(&taskCount)
-
-	// 分类视频分布(Top 10)
-	type typeDist struct {
-		Name  string `json:"name"`
-		Count int64  `json:"count"`
-	}
-	var typeDistList []typeDist
-	db.Table("mac_type").
-		Select("mac_type.type_name AS name, COUNT(mac_vod.vod_id) AS count").
-		Joins("LEFT JOIN mac_vod ON mac_vod.type_id = mac_type.type_id").
-		Where("mac_type.type_mid = ?", 1).
-		Group("mac_type.type_id").
-		Order("count DESC").
-		Limit(10).
-		Scan(&typeDistList)
-
-	// 最近7天新增视频趋势
-	type dayTrend struct {
-		Day   string `json:"day"`
-		Count int64  `json:"count"`
-	}
-	var trend []dayTrend
-	db.Raw(`SELECT DATE(FROM_UNIXTIME(vod_time_add)) AS day, COUNT(*) AS count
-		FROM mac_vod WHERE vod_time_add > ? GROUP BY day ORDER BY day ASC`,
-		time.Now().AddDate(0, 0, -7).Unix()).Scan(&trend)
-
+	data := h.svc.Dashboard()
 	OK(c, gin.H{
-		"vod_count":     vodCount,
-		"type_count":    typeCount,
-		"actor_count":   actorCount,
-		"task_count":    taskCount,
+		"vod_count":     data.VodCount,
+		"type_count":    data.TypeCount,
+		"actor_count":   data.ActorCount,
+		"task_count":    data.TaskCount,
 		"running_tasks": h.collectM.RunningCount(),
-		"type_dist":     typeDistList,
-		"trend":         trend,
+		"type_dist":     data.TypeDist,
+		"trend":         data.Trend,
 	})
 }
 

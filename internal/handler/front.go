@@ -37,7 +37,7 @@ func (h *FrontHandler) homeCfg() *theme.Config {
 func (h *FrontHandler) Home(c *gin.Context) {
 	data, err := h.svc.GetHome(h.homeCfg())
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	OK(c, data)
@@ -52,12 +52,12 @@ func (h *FrontHandler) HomeHTML(c *gin.Context) {
 	}
 	home, err := h.svc.GetHome(h.homeCfg())
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	navTypes, err := h.svc.GetTypes()
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	ctx := &render.Context{
@@ -75,7 +75,7 @@ func (h *FrontHandler) HomeHTML(c *gin.Context) {
 func (h *FrontHandler) Types(c *gin.Context) {
 	data, err := h.svc.GetTypes()
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	OK(c, data)
@@ -97,7 +97,7 @@ func (h *FrontHandler) List(c *gin.Context) {
 	}
 	pd, list, err := h.svc.ListVod(q)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	PageResult(c, pd, list)
@@ -112,7 +112,7 @@ func (h *FrontHandler) Detail(c *gin.Context) {
 	}
 	vod, groups, err := h.svc.Detail(id)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	OK(c, gin.H{"vod": vod, "play_groups": groups, "relate": h.svc.Relate(id, vod.TypeID, 12)})
@@ -137,13 +137,12 @@ func (h *FrontHandler) DetailHTML(c *gin.Context) {
 	}
 	vod, groups, err := h.svc.Detail(id)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	// 视频所属分类被禁用、已删除或非视频模块时, 禁止通过直链访问详情页,
 	// 与列表页(修复3)的拦截行为保持一致, 实时查库不依赖缓存。
-	var t model.Type
-	if err := h.svc.DB().Where("type_id = ? AND type_mid = 1 AND type_status = 1", vod.TypeID).First(&t).Error; err != nil {
+	if !h.svc.TypeAccessible(vod.TypeID) {
 		c.Redirect(302, "/")
 		return
 	}
@@ -171,13 +170,12 @@ func (h *FrontHandler) PlayHTML(c *gin.Context) {
 	}
 	vod, groups, err := h.svc.Detail(id)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	// 视频所属分类被禁用、已删除或非视频模块时禁止直链访问播放页,
 	// 与列表页、详情页的拦截行为保持一致, 实时查库不依赖缓存。
-	var t model.Type
-	if err := h.svc.DB().Where("type_id = ? AND type_mid = 1 AND type_status = 1", vod.TypeID).First(&t).Error; err != nil {
+	if !h.svc.TypeAccessible(vod.TypeID) {
 		c.Redirect(302, "/")
 		return
 	}
@@ -230,7 +228,7 @@ func (h *FrontHandler) Search(c *gin.Context) {
 	}
 	pd, list, err := h.svc.Search(c.Query("wd"), q)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	PageResult(c, pd, list)
@@ -263,8 +261,8 @@ func (h *FrontHandler) Play(c *gin.Context) {
 		Fail(c, "参数错误")
 		return
 	}
-	var vod model.Vod
-	if err := h.svc.DB().Model(&model.Vod{}).Select("vod_id, vod_name").First(&vod, id).Error; err != nil {
+	vod, err := h.svc.GetVodBrief(id)
+	if err != nil {
 		Fail(c, "视频不存在")
 		return
 	}
@@ -284,7 +282,7 @@ func (h *FrontHandler) History(c *gin.Context) {
 	limit := intQuery(c, "limit")
 	items, err := h.svc.GetHistory(c.ClientIP(), limit)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	OK(c, items)
@@ -314,12 +312,12 @@ func (h *FrontHandler) Actor(c *gin.Context) {
 	}
 	actor, err := h.svc.ActorDetail(id)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	pd, vods, err := h.svc.ActorVods(actor.ActorName, intQuery(c, "page"), intQuery(c, "pagesize"))
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	OK(c, gin.H{"actor": actor, "list": vods, "page": pd})
@@ -342,35 +340,15 @@ func (h *FrontHandler) ListHTML(c *gin.Context) {
 		page = 1
 	}
 
-	// 查找分类信息
-	var typeName, sort string
-	var parentID, resolvedTypeID int
-	var children []model.Type
-	sort = c.Query("sort")
-
-	if typeID > 0 {
-		var t model.Type
-		if err := h.svc.DB().First(&t, typeID).Error; err == nil {
-			// 禁用分类不允许通过直链访问, 与前台导航隐藏的行为保持一致
-			if t.TypeStatus == 0 {
-				c.Redirect(302, "/")
-				return
-			}
-			typeName = t.TypeName
-			if t.TypePid != 0 {
-				parentID = t.TypePid
-				resolvedTypeID = typeID
-			} else {
-				parentID = typeID
-				resolvedTypeID = typeID
-				h.svc.DB().Where("type_pid = ? AND type_status = 1", typeID).
-					Order("type_sort ASC").Find(&children)
-			}
-		}
+	sort := c.Query("sort")
+	meta := h.svc.GetTypePageMeta(typeID)
+	if meta.Disabled {
+		// 禁用分类不允许通过直链访问, 与前台导航隐藏的行为保持一致
+		c.Redirect(302, "/")
+		return
 	}
-	if typeName == "" {
-		typeName = "全部影片"
-	}
+	typeName := meta.TypeName
+	parentID, resolvedTypeID, children := meta.ParentID, meta.ResolvedTypeID, meta.Children
 
 	q := service.ListQuery{
 		TypeID: resolvedTypeID,
@@ -456,7 +434,7 @@ func (h *FrontHandler) ActorHTML(c *gin.Context) {
 	}
 	actor, err := h.svc.ActorDetail(id)
 	if err != nil {
-		Fail(c, err.Error())
+		FailErr(c, err)
 		return
 	}
 	_, vods, _ := h.svc.ActorVods(actor.ActorName, 1, 48)

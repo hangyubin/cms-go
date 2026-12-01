@@ -10,6 +10,19 @@ type entry struct {
 	expireAt time.Time
 }
 
+// 缓存 key 统一常量, 避免散落的裸字符串导致失效遗漏或拼写不一致。
+const (
+	KeyHome      = "home"       // 首页聚合数据
+	KeyTypesTree = "types_tree" // 前台分类树
+	KeySearchHot = "search_hot" // 搜索热词
+)
+
+// InvalidateHome 清除首页缓存(视频/分类/设置/主题配置变更后调用)
+func (c *Cache) InvalidateHome() { c.Del(KeyHome) }
+
+// InvalidateTypes 清除分类树缓存(分类增删改后调用)
+func (c *Cache) InvalidateTypes() { c.Del(KeyTypesTree) }
+
 // Cache 简单内存 TTL 缓存
 type Cache struct {
 	mu    sync.RWMutex

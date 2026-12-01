@@ -136,7 +136,7 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 	}
 	// 采集/新增成功, 立即失效首页缓存, 使前台即时反映新数据
 	if added > 0 || updated > 0 {
-		cache.Default.Del("home")
+		cache.Default.InvalidateHome()
 	}
 	return added, updated, skipped, results, nil
 }

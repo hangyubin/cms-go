@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -26,6 +28,22 @@ func Fail(c *gin.Context, msg string) {
 
 func FailCode(c *gin.Context, code int, msg string) {
 	c.JSON(http.StatusOK, gin.H{"code": code, "msg": msg})
+}
+
+// FailErr 面向前台公开接口的错误响应:
+//   - 命中 service.PublicError 时展示其消息(如"视频不存在"等用户可读提示)
+//   - 其余内部错误(数据库/解析失败等)记录日志并返回通用提示, 避免把表名/SQL 等内部细节泄露给访客
+func FailErr(c *gin.Context, err error) {
+	if err == nil {
+		return
+	}
+	var pe *service.PublicError
+	if errors.As(err, &pe) {
+		Fail(c, pe.Msg)
+		return
+	}
+	slog.Warn("前台接口错误", "path", c.Request.URL.Path, "err", err)
+	Fail(c, "请求失败, 请稍后重试")
 }
 
 // PageResult 分页响应

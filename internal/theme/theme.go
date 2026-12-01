@@ -368,7 +368,7 @@ func (m *Manager) SaveConfig(cfg *Config) error {
 	m.cfgMu.Lock()
 	m.cfgCache = cfg
 	m.cfgMu.Unlock()
-	cache.Default.Del("home")
+	cache.Default.InvalidateHome()
 	slog.Info("已保存主题配置", "dir", dir)
 	return nil
 }
@@ -436,7 +436,10 @@ func (m *Manager) extractBuiltin() error {
 	if m.webFS == nil {
 		return fmt.Errorf("内置主题不可用")
 	}
-	for _, sub := range []string{"vod", "css", "js", "vendor", "images"} {
+	// 注意: vendor(第三方库 swiper/vue/hls/element-plus)不释放到主题目录。
+	// 它随程序版本发布, 由编译内置 webFS 统一提供; 静态资源路由在主题目录缺失时
+	// 自动回退内置, 因此无需在每个主题下维护一份相同副本(避免升级时双份不一致)。
+	for _, sub := range []string{"vod", "css", "js", "images"} {
 		// 内置中不存在的目录(如 images)直接跳过
 		if st, e := fs.Stat(m.webFS, sub); e != nil || !st.IsDir() {
 			continue
@@ -467,7 +470,8 @@ func (m *Manager) SyncBuiltin() error {
 	if m.webFS == nil {
 		return fmt.Errorf("内置主题不可用")
 	}
-	for _, sub := range []string{"vod", "css", "js", "vendor", "images"} {
+	// vendor 不同步到主题目录(理由同 extractBuiltin): 统一由内置提供, 避免双份维护与升级不一致。
+	for _, sub := range []string{"vod", "css", "js", "images"} {
 		if st, e := fs.Stat(m.webFS, sub); e != nil || !st.IsDir() {
 			continue // 内置中不存在的目录(如 images)直接跳过
 		}
@@ -477,6 +481,8 @@ func (m *Manager) SyncBuiltin() error {
 	}
 	// 清理历史版本遗留在模板目录的后台资源副本(新版后台只从程序内置加载)
 	removeLegacyAdminAssets(dir)
+	// 清理旧版本同步遗留的 vendor 副本, 强制回退到内置 vendor(与 extractBuiltin 保持一致)
+	_ = os.RemoveAll(filepath.Join(dir, "vendor"))
 	slog.Info("已同步内置模板到当前主题", "dir", dir)
 	return nil
 }
