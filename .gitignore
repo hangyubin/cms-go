@@ -21,7 +21,6 @@ templates/selected
 _tok.txt
 
 # 本地主题打包与原始参考文件(不入库)
-mxone-theme.zip
 mxone pro开源版无加密.zip
 templates/mxone pro开源版无加密/
 *.ours.bak
