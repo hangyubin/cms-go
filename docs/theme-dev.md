@@ -14,7 +14,9 @@
 | 2 | 配置文件 | `config.yaml` 中设置 `template_dir: templates/mytheme` |
 | 3 | 后台选择 | 后台「模板管理」启用过的主题(记录在 `templates/selected`) |
 | 4 | 自动检测 | 存在 `templates/mxone` 时自动启用 |
-| 5 | 内置兜底 | 以上都不满足时用编译内置默认主题(单文件部署模式) |
+| 5 | 兜底 | 以上都不满足时任取 `templates/` 下第一个有效主题 |
+
+> 程序不再内置前台主题。`templates/` 下没有任何有效主题时, 程序启动失败并提示: `未找到可用主题, 请将主题文件解压到 templates/<主题名>/`。
 
 **后台切换**: 登录后台 → 系统管理 → 模板管理，列出 `templates/` 下全部有效主题，点「启用」立即切换，无需重启、无需改配置。
 
@@ -52,7 +54,7 @@ templates/<主题名>/
 <html> ... {{template "content" .}} ... {{template "scripts" .}} </html>
 ```
 
-页面模板只需定义 `content`（正文）和 `scripts`（页尾脚本）两个块。参考内置主题 `templates/mxone/vod/*.html` 即可上手。
+页面模板只需定义 `content`（正文）和 `scripts`（页尾脚本）两个块。参考主题示例 `templates/mxone/vod/*.html` 即可上手。
 
 ## 四、模板上下文(Context)
 
@@ -201,10 +203,10 @@ home:
 - 每个主题目录独立一份配置, 切换主题时各自生效
 - 保存后首页数据缓存自动失效重建, 排序/数量变更立即反映
 - 模板中通过 `.ThemeCfg.Site.*` / `.ThemeCfg.Home.*` 读取(见 layout.html/home.html 用法)
-- 内置兜底模式(无磁盘主题目录)不支持保存, 后台会返回错误提示
+- 程序不再内置前台主题, 主题必须存在于磁盘目录才能启动与保存配置
 - 首页模块数量严格按配置展示: 定制样式集中在 css/custom.css(文件头有分区目录), 其中「23. 首页模块数量控制」覆盖了原版 style.css 各断点隐藏多余海报的规则(nth-last-child(-n+4)/(-n+1)); vendor/mxpro/style.css 保持 mxone pro 原版不动, 第三方主题若复用原版 style.css 需在自定义 CSS 中做同样覆盖
 - 管理端(后台)样式独立于主题: 内联样式已提取到内置 css/admin.css(admin.html 引用, 不随主题切换), 前端(前台)定制样式全部在主题 css/custom.css
-- 升级程序后若服务器上的模板目录仍是旧版(首次运行时释放), 在后台点「同步内置模板」将内置快照覆盖到当前主题目录(保留 theme.yaml 与 theme-config.yaml), 对应 API: POST /api/admin/theme/sync
+- 升级主题时直接将新主题文件解压覆盖到对应主题目录(保留 theme-config.yaml 即可保留配置), 前台模板与静态资源会热重载, 无需重启程序
 
 ## 七、路由约定(前台)
 

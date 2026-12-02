@@ -1,53 +1,77 @@
 {{define "content"}}
 {{with .Data}}
-<!-- Hero: backdrop + poster + info -->
-<div class="detail-hero">
-  <div class="detail-hero-backdrop" style="background-image:url('{{picUrl .Vod.VodPic}}')"></div>
-  <div class="detail-hero-inner">
-    <div class="detail-hero-poster">
-      <img src="{{picUrl .Vod.VodPic}}" alt="{{.Vod.VodName}}">
+<!-- 影片信息(原版 module-info 结构) -->
+<div class="module module-info">
+  <div class="module-main">
+    <div class="module-info-poster">
+      <div class="module-item-cover">
+        <div class="module-item-pic"><img src="{{picUrl .Vod.VodPic}}" alt="{{.Vod.VodName}}"></div>
+      </div>
     </div>
-    <div class="detail-hero-body">
-      <h1>{{.Vod.VodName}}{{if .Vod.VodYear}}<span class="dh-year">{{.Vod.VodYear}}</span>{{end}}</h1>
-      {{if .Vod.VodScore}}
-      <div class="dh-score"><span class="star">&#9733;</span>{{.Vod.VodScore}}<span style="font-size:13px;font-weight:400;color:rgba(255,255,255,.45)"> 分</span></div>
-      {{end}}
-      <div class="dh-tags">
-        {{if .Vod.VodArea}}<span class="dh-tag">{{.Vod.VodArea}}</span>{{end}}
-        {{if .Vod.VodLang}}<span class="dh-tag">{{.Vod.VodLang}}</span>{{end}}
-        {{range splitStr .Vod.VodClass ","}}<span class="dh-tag">{{.}}</span>{{end}}
-        <span class="dh-tag">{{if .Vod.VodRemarks}}{{.Vod.VodRemarks}}{{else if .Vod.VodSerial}}第{{.Vod.VodSerial}}集{{else}}已完结{{end}}</span>
+    <div class="module-info-main">
+      <div class="module-info-heading">
+        <h1>{{.Vod.VodName}}</h1>
+        <div class="module-info-tag">
+          <div class="module-info-tag-link"><a href="/search.html?wd={{.Vod.VodYear}}" title="{{.Vod.VodYear}}">{{if .Vod.VodYear}}{{.Vod.VodYear}}{{else}}未知{{end}}</a></div>
+          <div class="module-info-tag-link"><a href="/search.html?wd={{.Vod.VodArea}}" title="{{.Vod.VodArea}}">{{if .Vod.VodArea}}{{.Vod.VodArea}}{{else}}未知{{end}}</a></div>
+          <div class="module-info-tag-link">
+            {{range $i, $c := splitStr .Vod.VodClass ","}}<a href="/search.html?wd={{$c}}">{{$c}}</a>{{if $i}} {{end}}{{end}}
+          </div>
+        </div>
+        <div class="module-mobile-play">
+          {{if .Groups}}
+          <a href="/play/{{.Vod.VodID}}.html" class="main-btn" title="立刻播放{{.Vod.VodName}}"><i class="iconfont icon-play"></i>立即播放</a>
+          {{else}}
+          <a class="noplaylist btn-large" href="javascript:void(0)"><i class="iconfont icon-warm"></i>暂无片源</a>
+          {{end}}
+        </div>
       </div>
-      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px">
-        {{if .Groups}}
-        <a href="/play/{{.Vod.VodID}}.html" class="dh-cta"><i class="iconfont icon-play"></i>立即播放</a>
-        {{else}}
-        <a class="dh-cta no-source"><i class="iconfont icon-warm"></i>暂无可播放线路</a>
-        {{end}}
-        <a class="dh-cta-secondary" href="/"><i class="iconfont icon-list"></i>同类影片</a>
+      <div class="module-info-content">
+        <div class="module-info-items">
+          {{if or .Vod.VodContent .Vod.VodBlurb}}
+          <div class="module-info-item module-info-introduction">
+            <div class="module-info-introduction-content">
+              <p>{{plainText (or .Vod.VodContent .Vod.VodBlurb) 600}}</p>
+            </div>
+          </div>
+          {{end}}
+          <div class="module-info-item">
+            <span class="module-info-item-title">导演：</span>
+            <div class="module-info-item-content">{{if .Vod.VodDirector}}{{plainText .Vod.VodDirector 80}}{{else}}未知{{end}}</div>
+          </div>
+          <div class="module-info-item">
+            <span class="module-info-item-title">主演：</span>
+            <div class="module-info-item-content">{{if .Vod.VodActor}}{{plainText .Vod.VodActor 120}}{{else}}未知{{end}}</div>
+          </div>
+          <div class="module-info-item">
+            <span class="module-info-item-title">更新：</span>
+            <div class="module-info-item-content">{{vodTime .Vod.VodTime}}</div>
+          </div>
+          <div class="module-info-item">
+            <span class="module-info-item-title">备注：</span>
+            <div class="module-info-item-content">{{if .Vod.VodRemarks}}{{.Vod.VodRemarks}}{{else if .Vod.VodSerial}}第{{.Vod.VodSerial}}集{{else}}已完结{{end}}</div>
+          </div>
+        </div>
+        <div class="module-info-footer">
+          <div class="module-info-play">
+            {{if .Groups}}
+            <a href="/play/{{.Vod.VodID}}.html" class="main-btn" title="立刻播放{{.Vod.VodName}}"><i class="iconfont icon-play"></i>立即播放</a>
+            {{else}}
+            <a class="noplaylist btn-large" href="javascript:void(0)"><i class="iconfont icon-warm"></i>暂无片源</a>
+            {{end}}
+          </div>
+        </div>
       </div>
-      <div class="dh-meta">
-        {{if .Vod.VodDirector}}
-        <div class="dh-meta-item"><span class="k">导演</span><span class="v">{{.Vod.VodDirector}}</span></div>
-        {{end}}
-        {{if .Vod.VodActor}}
-        <div class="dh-meta-item"><span class="k">主演</span><span class="v">{{plainText .Vod.VodActor 80}}</span></div>
-        {{end}}
-        {{if .Vod.VodHits}}
-        <div class="dh-meta-item"><span class="k">热度</span><span class="v">{{.Vod.VodHits}} 次播放</span></div>
-        {{end}}
-        <div class="dh-meta-item"><span class="k">更新</span><span class="v">{{vodTime .Vod.VodTime}}</span></div>
+    </div>
+    <div class="module-poster-bg">
+      <div class="module-item-cover">
+        <div class="module-item-pic"><img src="{{picUrl .Vod.VodPic}}" alt="{{.Vod.VodName}}"></div>
       </div>
-      {{if or .Vod.VodContent .Vod.VodBlurb}}
-      <div class="dh-intro">
-        <p>{{plainText (or .Vod.VodContent .Vod.VodBlurb) 260}}</p>
-      </div>
-      {{end}}
     </div>
   </div>
 </div>
 
-<!-- Episodes -->
+<!-- 选集播放 -->
 {{if .Groups}}
 {{$vid := .Vod.VodID}}{{$vname := .Vod.VodName}}
 <div class="module">
@@ -80,7 +104,7 @@
 </div>
 {{end}}
 
-<!-- Related -->
+<!-- 相关推荐 -->
 {{if .Relate}}
 <div class="module">
   <div class="module-heading"><h2 class="module-title"><span>相关推荐</span></h2></div>

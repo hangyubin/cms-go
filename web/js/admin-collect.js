@@ -1,4 +1,4 @@
-// 后台管理: 采集模块(采集规则/任务轮询/分类绑定/采集日志)
+// 后台管理: 采集模块(采集规则/任务轮询/分类绑定/实时采集进度)
 // 模块工厂: 依赖 ctx 上的 http/elMsg(核心模块)、menu(轮询判断)、allTypes(智能绑定)
 function adminCollect(ctx) {
   const { ref, computed } = Vue;
@@ -54,7 +54,7 @@ function adminCollect(ctx) {
 
   const collectDialog = ref(false);
   const scheduleMode = ref('off'); // 调度模式: off 不启用 / time 每天定时 / interval 间隔采集
-  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0, collect_auto_range: 'today' });
+  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_sync_pic_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0, collect_auto_range: 'today' });
   const collectForm = ref(emptyCollect());
   const rangeLabel = (r) => ({ today: '今日', week: '本周', all: '全部' })[r] || '今日';
   // 调度摘要(供表格列展示): { on, mode, label, range }
@@ -256,24 +256,11 @@ function adminCollect(ctx) {
     return Math.min(100, Math.round((t.current_page / total) * 100));
   };
 
-  // ---- 采集日志 ----
+  // ---- 采集过程数据(仅用于运行中的实时进度面板) ----
   const collectLogs = ref([]);
-  const logTotal = ref(0);
-  const logLoading = ref(false);
-  const logQuery = ref({ collect_id: '', status: '', action: '', page: 1, pagesize: 30 });
-  const logDetailRow = ref(null);   // 当前查看详情的日志行
-  const logDetailVisible = ref(false);
-  const openLogDetail = (row) => { logDetailRow.value = row; logDetailVisible.value = true; };
   const loadCollectLogs = async () => {
-    logLoading.value = true;
-    const q = logQuery.value;
-    const params = new URLSearchParams({ page: q.page, pagesize: q.pagesize });
-    if (q.collect_id) params.set('collect_id', q.collect_id);
-    if (q.status) params.set('status', q.status);
-    if (q.action) params.set('action', q.action);
-    const r = await http('/collect-logs?' + params.toString());
-    logLoading.value = false;
-    if (r.code === 0) { collectLogs.value = r.data.list; logTotal.value = r.data.total; }
+    const r = await http('/collect-logs?page=1&pagesize=30');
+    if (r.code === 0) collectLogs.value = r.data.list;
   };
   // 苹果CMS式实时日志: 提取某规则运行中的过程日志, 摊平逐条影片处理记录(按时间正序, 最近100条)
   const liveVodsFor = (ruleName) => {
@@ -297,46 +284,13 @@ function adminCollect(ctx) {
       skipped: items.filter(v => v.status === 'skipped').length,
     };
   };
-  const clearCollectLogs = async () => {
-    // 先停止运行中的任务, 否则清空后采集继续产生新日志, 看起来像没清空
-    const running = tasks.value.filter(t => t.status === 'running');
-    if (running.length) {
-      for (const t of running) {
-        try { await http('/collect/' + t.id + '/stop', { method: 'POST' }); } catch (e) { /* 忽略 */ }
-      }
-      // 等待任务真正停止(最多10秒), 让停止汇总日志先落库, 随后一并清空
-      for (let i = 0; i < 10; i++) {
-        await loadTasks();
-        if (!tasks.value.some(t => t.status === 'running')) break;
-        await new Promise(res => setTimeout(res, 1000));
-      }
-      // 后端先更新任务状态再写停止汇总日志, 中间有毫秒级间隙, 多等一会让日志落库
-      await new Promise(res => setTimeout(res, 1500));
-    }
-    const r = await http('/collect-logs/clear', { method: 'POST', body: JSON.stringify({ keep_days: 0 }) });
-    if (r.code === 0) {
-      elMsg(r.msg || '已清空');
-      loadCollectLogs();
-      // 兑底: 若仍有迟到的日志落下且已无任务运行, 静默补清一次
-      setTimeout(async () => {
-        await loadCollectLogs();
-        if (collectLogs.value.length && !tasks.value.some(t => t.status === 'running')) {
-          const r2 = await http('/collect-logs/clear', { method: 'POST', body: JSON.stringify({ keep_days: 0 }) });
-          if (r2.code === 0) loadCollectLogs();
-        }
-      }, 2500);
-    }
-    else elMsg(r.msg, 'error');
-  };
-
   const api = {
     collects, collectLoading, loadCollects, collectDialog, collectForm, scheduleMode, scheduleSummary, rangeLabel, openCollectEdit, saveCollect, deleteCollect,
     bindDialog, bindRule, openBindDialog, fetchRemoteTypes, setBind,
     remoteTypes, remoteTypesLoading, typeBind, bindAllType, bindAllSame, clearAllBind, smartBind, boundCount, typeValid,
     startCollect, stopCollect, clearTasks, resumeTask, tasks, loadTasks, viewTask, statusText, statusTag, taskProgress, modeText,
     runningTask, resumableTasks, stopAllCollect,
-    collectLogs, logTotal, logLoading, logQuery, loadCollectLogs, clearCollectLogs,
-    logDetailRow, logDetailVisible, openLogDetail,
+    collectLogs, loadCollectLogs,
     liveVodsFor, liveVodStats,
   };
   Object.assign(ctx, api);

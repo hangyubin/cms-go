@@ -380,7 +380,7 @@ func (h *FrontHandler) ListHTML(c *gin.Context) {
 		Title:     typeName + " - 影片列表",
 		BodyClass: "page list",
 		NavTypes:  navTypes,
-		Extra:     map[string]interface{}{"typeID": parentID},
+		Extra:     map[string]interface{}{"typeID": parentID, "activeID": resolvedTypeID},
 	})
 }
 

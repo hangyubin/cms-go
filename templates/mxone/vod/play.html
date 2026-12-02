@@ -7,7 +7,7 @@
       <div class="player-box-main">
         {{if .CurrentEp}}
         <div class="player-wrap mxpro-player-wrap">
-          <video id="player" controls playsinline preload="auto" poster="{{picUrl .Vod.VodPic}}"></video>
+          <div id="player" style="position:absolute;top:0;left:0;width:100%;height:100%;background:#000"></div>
           <iframe id="player-frame" allowfullscreen frameborder="0" scrolling="no" style="display:none;width:100%;height:100%"></iframe>
         </div>
         {{else}}
@@ -41,6 +41,7 @@
         <div class="player-list">
           <div class="module-heading player-heading">
             <h2 class="module-title">选集播放</h2>
+            {{if .CurrentGroup}}<span class="player-ep-count">共 {{len .CurrentGroup.URLs}} 集</span>{{end}}
             <div class="module-tab">
               <label class="module-tab-name"><span class="module-tab-value">{{if .CurrentGroup}}{{or .CurrentGroup.Name .CurrentGroup.From}}{{end}}</span><i class="icon-arrow"></i></label>
               <div class="module-tab-items">
@@ -135,12 +136,14 @@
 {{end}}
 
 {{define "scripts"}}
-<script src="/vendor/hls.min.js?v={{buildTag}}"></script>
+<script src="/vendor/dplayer/hls.min.js?v={{buildTag}}"></script>
+<script src="/vendor/dplayer/DPlayer.min.js?v={{buildTag}}"></script>
 <script>
 (function(){
   var epData = {
     url: {{if .Data.CurrentEp}}"{{.Data.CurrentEp.URL}}"{{else}}""{{end}},
     nextUrl: {{if and .Data.CurrentGroup (lt .Data.Nid (sub (len .Data.CurrentGroup.URLs) 1))}}"{{(index (slice .Data.CurrentGroup.URLs (add .Data.Nid 1)) 0).URL}}"{{else}}""{{end}},
+    cover: "{{picUrl .Data.Vod.VodPic}}",
     jxUrl: "{{.Data.PlayerConfig.JxURL}}",
     jxEnable: {{if .Data.PlayerConfig.JxEnable}}true{{else}}false{{end}},
     autoNext: {{if .Data.PlayerConfig.AutoNext}}true{{else}}false{{end}},
@@ -149,45 +152,104 @@
     nid: {{.Data.Nid}},
     epName: {{if .Data.CurrentEp}}"{{.Data.CurrentEp.Name}}"{{else}}""{{end}}
   };
-  var hlsIns = null;
-  function isHls(u){return /\.m3u8(\?|$)/i.test(u);}
-  function stopHls(){if(hlsIns){hlsIns.destroy();hlsIns=null;}}
+  var dp = null;                  // DPlayer 实例
+  var HLSJS_TYPE = 'iyhls';       // 自定义类型名: 强制走 hls.js(与苹果CMS dplayer.html 一致)
+
+  // 识别媒体类型: m3u8→hls / flv→flv / mpd→dash / 其余 auto(mp4 走原生)
+  function detectType(u){
+    if(!u) return 'auto';
+    if(/\.m3u8(#|\?|$)/i.test(u)) return 'hls';
+    if(/\.flv(#|\?|$)/i.test(u)) return 'flv';
+    if(/\.mpd(#|\?|$)/i.test(u)) return 'dash';
+    return 'auto';
+  }
+  function destroyPlayer(){
+    if(dp){ try{ dp.destroy(); }catch(e){} dp=null; }
+    var el=document.getElementById('player');
+    if(el) el.innerHTML='';
+  }
+  // 播放失败且配置了解析接口时, 回退到解析 iframe
   function fallbackIframe(src){
+    destroyPlayer();
     var el=document.getElementById('player'),fr=document.getElementById('player-frame');
-    if(!epData.jxEnable||!epData.jxUrl){if(el){el.removeAttribute('src');el.load();}return;}
-    if(fr){fr.src=epData.jxUrl+encodeURIComponent(src);fr.style.display='block';}
-    if(el)el.style.display='none';
+    if(!epData.jxEnable||!epData.jxUrl){ return; }
+    if(fr){ fr.src=epData.jxUrl+encodeURIComponent(src); fr.style.display='block'; }
+    if(el) el.style.display='none';
   }
   function initPlayer(){
-    var el=document.getElementById('player'),fr=document.getElementById('player-frame');
-    if(!el||!epData.url)return;
-    stopHls();
-    var src=epData.url;
-    el.onended=null;
-    if(isHls(src)){
-      var canNative=el.canPlayType&&el.canPlayType('application/vnd.apple.mpegurl');
-      if(window.Hls&&!canNative){
-        el.style.display='block';if(fr)fr.style.display='none';
-        hlsIns=new Hls();hlsIns.loadSource(src);hlsIns.attachMedia(el);
-        hlsIns.on(Hls.Events.ERROR,function(e,d){if(d.fatal){stopHls();fallbackIframe(src);}});
-        el.play().catch(function(){});
-      }else if(canNative){
-        el.style.display='block';if(fr)fr.style.display='none';
-        el.src=src;el.play().catch(function(){});
-      }else{fallbackIframe(src);return;}
-    }else{
-      el.style.display='block';if(fr)fr.style.display='none';
-      el.src=src;el.play().catch(function(){});
+    var el=document.getElementById('player');
+    if(!el||!epData.url) return;
+    if(typeof window.DPlayer==='undefined'){ setTimeout(initPlayer,80); return; }
+    destroyPlayer();
+    el.style.display='block';
+    var fr=document.getElementById('player-frame');
+    if(fr) fr.style.display='none';
+
+    var type = detectType(epData.url);
+    var video = { url: epData.url, type: type, pic: epData.cover };
+    var customType;
+    // 与苹果CMS一致: 浏览器声明支持原生HLS但其实现常导致 m3u8 播放失败(MEDIA_ERR),
+    // 只要 hls.js 可用就强制走 hls.js(自定义类型), 行为稳定可控。
+    var useHlsJs = !!(window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported());
+    if(useHlsJs && type === 'hls'){
+      video.type = HLSJS_TYPE;
+      customType = {};
+      customType[HLSJS_TYPE] = function(videoEl){
+        var hls = new Hls();
+        var recovered = false;
+        hls.on(Hls.Events.ERROR, function(evt, data){
+          if(!data || !data.fatal) return;
+          // 媒体错误(解码/缓冲异常)先尝试 hls.js 自恢复一次, 仍失败再销毁并回退解析接口
+          if(data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered){
+            recovered = true;
+            try{ hls.recoverMediaError(); }catch(e){}
+            return;
+          }
+          try{ hls.destroy(); }catch(e){}
+          if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
+        });
+        hls.loadSource(videoEl.src || epData.url);
+        hls.attachMedia(videoEl);
+      };
     }
-    // 自动连播: 按后台设置(默认开启), 播放结束自动跳转下一集
-    el.onended=function(){
-      if(epData.autoNext&&epData.nextUrl){window.location.href='/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);}
-    };
-    // report play log
-    var img=new Image();img.src='/api/vod/play?id='+epData.vodId+'&ep='+encodeURIComponent(epData.epName)+'&from='+epData.from+'&nid='+epData.nid;
+
+    var p;
+    try{
+      p = new DPlayer({
+        container: el,
+        video: video,
+        customType: customType,
+        autoplay: true,
+        preload: 'auto',
+        volume: 1,
+        playsinline: true,
+        playbackSpeed: false,
+        screenshot: false,
+        airplay: false,
+        chromecast: false,
+        contextmenu: []
+      });
+    }catch(e){ fallbackIframe(epData.url); return; }
+    dp = p;
+    // 确保 DPlayer 容器填满 16:9 包裹层
+    try{ var d=el.querySelector('.dplayer'); if(d){ d.style.width='100%'; d.style.height='100%'; } }catch(e){}
+    // 播放出错 → 解析接口兜底
+    p.on('error', function(){
+      if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
+    });
+    // 自动连播: 播放结束跳转下一集
+    p.on('ended', function(){
+      if(epData.autoNext && epData.nextUrl){
+        window.location.href = '/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);
+      }
+    });
+    // 播放上报
+    var img = new Image();
+    img.src = '/api/vod/play?id='+epData.vodId+'&ep='+encodeURIComponent(epData.epName)+'&from='+epData.from+'&nid='+epData.nid;
   }
-  if(document.readyState==='complete')initPlayer();
-  else window.addEventListener('load',initPlayer);
+  window.addEventListener('beforeunload', destroyPlayer);
+  if(document.readyState==='complete') initPlayer();
+  else window.addEventListener('load', initPlayer);
 })();
 </script>
 <script>

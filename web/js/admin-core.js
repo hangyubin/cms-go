@@ -28,7 +28,6 @@ function adminCore(ctx) {
 
   const menuGroups = [
     { name: '数据管理', icon: '📊', items: [
-      { key: 'dashboard', label: '仪表盘', icon: '📈' },
       { key: 'vods', label: '视频管理', icon: '🎬' },
       { key: 'types', label: '分类管理', icon: '📂' },
       { key: 'actors', label: '演员管理', icon: '👤' },
@@ -45,9 +44,12 @@ function adminCore(ctx) {
   ];
   const sidebarOpen = ref(false);
 
+  // 首页(仪表盘)独立于分组菜单, 固定在侧边栏顶部
+  const homeItem = { key: 'dashboard', label: '首页', icon: '📈' };
+
   // ---- Tab 页签管理 ----
-  const openTabs = ref([{ key: 'dashboard', label: '仪表盘', icon: '📊' }]);
-  const activeTab = ref({ key: 'dashboard', label: '仪表盘', icon: '📊' });
+  const openTabs = ref([{ key: 'dashboard', label: '首页', icon: '📈' }]);
+  const activeTab = ref({ key: 'dashboard', label: '首页', icon: '📈' });
   const collapsedGroups = ref({});
   // menu 从 activeTab 派生，保持与原有 watch/menu 逻辑兼容
   const menu = computed(() => activeTab.value ? activeTab.value.key : 'dashboard');
@@ -145,14 +147,50 @@ function adminCore(ctx) {
 
   // ---- 仪表盘 ----
   const stats = ref({});
-  const sysInfo = ref({ cpu_percent: 0, mem_used: 0, mem_total: 0, disk_used: 0, disk_total: 0 });
+  const dashboardLoading = ref(false);
+  const sysInfo = ref({
+    cpu_percent: 0, cpu_model: '', cpu_cores: 0, load_avg: '',
+    mem_used: 0, mem_total: 0, mem_percent: 0,
+    disk_used: 0, disk_total: 0, disk_percent: 0,
+    os_name: '', hostname: '', arch: '', system_uptime: '', process_uptime: '',
+    start_time: '', go_version: '', goroutines: 0, heap_alloc: 0, sys_mem: 0, num_gc: 0,
+    db_version: '', db_name: '', db_size: 0, db_tables: 0,
+  });
   const loadDashboard = async () => {
-    const r = await http('/dashboard');
-    if (r.code === 0) stats.value = r.data;
-    // 加载系统信息
-    const s = await http('/system/info');
-    if (s.code === 0) sysInfo.value = s.data;
+    dashboardLoading.value = true;
+    try {
+      const [r, s] = await Promise.all([http('/dashboard'), http('/system/info')]);
+      if (r.code === 0) stats.value = r.data || {};
+      if (s.code === 0) sysInfo.value = s.data || {};
+    } finally {
+      dashboardLoading.value = false;
+    }
   };
+  // 百分比(用于进度条宽度, 防止除零)
+  const pct = (used, total) => {
+    if (!total || total <= 0) return 0;
+    return Math.min(100, Math.round((used / total) * 100));
+  };
+  // 百分比展示: 保留一位小数
+  const fmtPct = (v) => {
+    const n = Number(v) || 0;
+    return Math.round(n * 10) / 10;
+  };
+  // 顶部时钟(首页 hero 展示)
+  const clock = ref('');
+  const tickClock = () => {
+    const d = new Date();
+    const p = (n) => (n < 10 ? '0' + n : '' + n);
+    const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    clock.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+      ' 星期' + week + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  };
+  tickClock();
+  // 仪表盘在线刷新: 仅当前停留在首页且已登录时拉取
+  setInterval(() => {
+    tickClock();
+    if (token.value && menu.value === 'dashboard') loadDashboard();
+  }, 30000);
 
   // ---- 表格视图设置(全站共享) ----
   // 密度: small 紧凑 / default 标准 / large 宽松, 持久化到 localStorage
@@ -200,11 +238,11 @@ function adminCore(ctx) {
   };
 
   const api = {
-    token, adminName, menu, menuGroups, switchMenu, currentMenuName, iconSvg,
+    token, adminName, menu, menuGroups, homeItem, switchMenu, currentMenuName, iconSvg,
     sidebarOpen, openTabs, activeTab, collapsedGroups, openTab, closeTab, switchTab, toggleGroup,
     http, elMsg,
     loginForm, loginLoading, loginError, loginCfg, doLogin, logout,
-    stats, sysInfo, loadDashboard,
+    stats, sysInfo, loadDashboard, dashboardLoading, pct, fmtPct, clock,
     tableDensity, setTableDensity, densityLabel, tableMaxHeight,
     formatTime, formatNum, formatBytes, previewImage, detailView,
   };

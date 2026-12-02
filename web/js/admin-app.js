@@ -31,4 +31,10 @@ function adminSetup() {
 }
 
 const { createApp } = Vue;
+// 全局禁用表格列宽拖拽: 表头列不可随意移动(统一所有 el-table-column 默认 resizable=false)
+try {
+  if (typeof ElementPlus !== 'undefined' && ElementPlus.ElTableColumn && ElementPlus.ElTableColumn.props) {
+    ElementPlus.ElTableColumn.props.resizable = { type: Boolean, default: false };
+  }
+} catch (e) {}
 createApp({ setup: adminSetup }).use(ElementPlus).mount('#app');

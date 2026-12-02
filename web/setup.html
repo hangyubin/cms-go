@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>安装向导 - iycms-go</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+    background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);
+    color:#e8e8f0;
+  }
+  .card{
+    width:100%;max-width:640px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
+    border-radius:18px;padding:36px 32px;backdrop-filter:blur(12px);
+    box-shadow:0 24px 60px rgba(0,0,0,.45);
+  }
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#ff5f00,#ff2d55);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff}
+  h1{font-size:22px;font-weight:700;letter-spacing:.5px}
+  .sub{color:#9aa4bf;font-size:13px;margin-bottom:26px;line-height:1.6}
+  .section-title{font-size:13px;font-weight:600;color:#ff8a5c;margin:22px 0 12px;
+    display:flex;align-items:center;gap:8px}
+  .section-title::before{content:"";width:3px;height:14px;border-radius:2px;background:linear-gradient(#ff5f00,#ff2d55)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid .full{grid-column:1/-1}
+  label{display:block;font-size:12px;color:#9aa4bf;margin-bottom:6px}
+  input{
+    width:100%;padding:11px 13px;border-radius:10px;border:1px solid rgba(255,255,255,.14);
+    background:rgba(0,0,0,.25);color:#fff;font-size:14px;outline:none;transition:.2s;
+  }
+  input:focus{border-color:#ff5f00;box-shadow:0 0 0 3px rgba(255,95,0,.2)}
+  .actions{display:flex;gap:12px;margin-top:26px}
+  button{
+    flex:1;padding:13px;border:none;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer;
+    transition:.2s;font-family:inherit;
+  }
+  .btn-test{background:rgba(255,255,255,.1);color:#e8e8f0}
+  .btn-test:hover{background:rgba(255,255,255,.18)}
+  .btn-install{background:linear-gradient(135deg,#ff5f00,#ff2d55);color:#fff;box-shadow:0 8px 22px rgba(255,45,85,.35)}
+  .btn-install:hover{transform:translateY(-1px)}
+  button:disabled{opacity:.55;cursor:not-allowed;transform:none!important}
+  .msg{margin-top:18px;padding:12px 14px;border-radius:10px;font-size:13px;display:none;line-height:1.5}
+  .msg.show{display:block}
+  .msg.ok{background:rgba(46,204,113,.12);border:1px solid rgba(46,204,113,.4);color:#70e6a0}
+  .msg.err{background:rgba(255,71,87,.12);border:1px solid rgba(255,71,87,.4);color:#ff8a96}
+  .msg.info{background:rgba(255,159,0,.1);border:1px solid rgba(255,159,0,.35);color:#ffc46b}
+  .hint{font-size:11px;color:#6b7690;margin-top:6px}
+  @media(max-width:560px){.grid{grid-template-columns:1fr}.card{padding:26px 20px}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand">
+    <div class="logo">i</div>
+    <h1>安装向导</h1>
+  </div>
+  <p class="sub">首次启动检测到尚未配置。请填写数据库连接信息与管理员账号，完成后将自动初始化数据表并进入后台。</p>
+
+  <div class="section-title">数据库配置</div>
+  <div class="grid">
+    <div>
+      <label>数据库地址</label>
+      <input id="db_host" placeholder="127.0.0.1" value="127.0.0.1">
+    </div>
+    <div>
+      <label>端口</label>
+      <input id="db_port" type="number" placeholder="3306" value="3306">
+    </div>
+    <div>
+      <label>用户名</label>
+      <input id="db_user" placeholder="root" value="root">
+    </div>
+    <div>
+      <label>密码</label>
+      <input id="db_password" type="password" placeholder="数据库密码">
+    </div>
+    <div>
+      <label>数据库名</label>
+      <input id="db_name" placeholder="iycms" value="iycms">
+      <div class="hint">不存在时将自动创建</div>
+    </div>
+    <div>
+      <label>表前缀</label>
+      <input id="db_prefix" placeholder="mac_" value="mac_">
+    </div>
+  </div>
+
+  <div class="section-title">站点与管理员</div>
+  <div class="grid">
+    <div>
+      <label>管理员账号</label>
+      <input id="admin_user" placeholder="admin" value="admin">
+    </div>
+    <div>
+      <label>管理员密码</label>
+      <input id="admin_pass" type="password" placeholder="至少 6 位">
+    </div>
+    <div class="full">
+      <label>站点名称</label>
+      <input id="site_name" placeholder="我的影视站" value="苹果CMS Go版">
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn-test" id="btnTest" onclick="doTest()">测试连接</button>
+    <button class="btn-install" id="btnInstall" onclick="doInstall()">开始安装</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</div>
+
+<script>
+function payload(){
+  return {
+    db_host: document.getElementById('db_host').value.trim(),
+    db_port: parseInt(document.getElementById('db_port').value || '3306', 10),
+    db_user: document.getElementById('db_user').value.trim(),
+    db_password: document.getElementById('db_password').value,
+    db_name: document.getElementById('db_name').value.trim(),
+    db_prefix: document.getElementById('db_prefix').value.trim() || 'mac_',
+    admin_user: document.getElementById('admin_user').value.trim(),
+    admin_pass: document.getElementById('admin_pass').value,
+    site_name: document.getElementById('site_name').value.trim()
+  };
+}
+
+function show(type, text){
+  const m = document.getElementById('msg');
+  m.className = 'msg show ' + type;
+  m.textContent = text;
+}
+
+async function post(url, body){
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  return await r.json();
+}
+
+async function doTest(){
+  const btn = document.getElementById('btnTest');
+  btn.disabled = true; show('info', '正在测试数据库连接...');
+  try{
+    const res = await post('/api/setup/test', payload());
+    show(res.code === 0 ? 'ok' : 'err', res.msg);
+  }catch(e){
+    show('err', '请求失败: ' + e.message);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function doInstall(){
+  const btn = document.getElementById('btnInstall');
+  btn.disabled = true; show('info', '正在创建数据表并初始化，请稍候...');
+  try{
+    const res = await post('/api/setup/install', payload());
+    if(res.code === 0){
+      show('ok', '安装成功，正在进入后台...');
+      setTimeout(() => { location.href = (res.data && res.data.redirect) || '/admin.html'; }, 900);
+    }else{
+      show('err', res.msg);
+      btn.disabled = false;
+    }
+  }catch(e){
+    show('err', '请求失败: ' + e.message);
+    btn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

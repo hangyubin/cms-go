@@ -95,70 +95,49 @@ func (h *AdminHandler) Dashboard(c *gin.Context) {
 	data := h.svc.Dashboard()
 	OK(c, gin.H{
 		"vod_count":     data.VodCount,
+		"today_added":   data.TodayAdded,
+		"pending_vod":   data.PendingVod,
 		"type_count":    data.TypeCount,
 		"actor_count":   data.ActorCount,
-		"task_count":    data.TaskCount,
+		"rule_count":    data.RuleCount,
+		"total_hits":    data.TotalHits,
+		"play_today":    data.PlayToday,
 		"running_tasks": h.collectM.RunningCount(),
-		"type_dist":     data.TypeDist,
-		"trend":         data.Trend,
+		"top_vods":      data.TopVods,
+		"recent_logs":   data.RecentLogs,
 	})
 }
 
-// SystemInfo 系统信息
+// SystemInfo 系统信息(服务器状态 + Go 运行时 + 数据库概要)
 func (h *AdminHandler) SystemInfo(c *gin.Context) {
-	var cpuPercent float64
-	var memUsed, memTotal uint64
-	var memPercent float64
-	var diskUsed, diskTotal uint64
-	var diskPercent float64
-	var cpuModel, osName, uptime string
-
-	// CPU 信息
-	if stats, err := model.GetCPUStats(); err == nil {
-		cpuPercent = stats.Percent
-		cpuModel = stats.Model
-	} else {
-		cpuPercent = 0
-		cpuModel = "N/A"
-	}
-
-	// 内存信息
-	if mem, err := model.GetMemStats(); err == nil {
-		memUsed = mem.Used
-		memTotal = mem.Total
-		memPercent = mem.Percent
-	} else {
-		memUsed = 0
-		memTotal = 1
-		memPercent = 0
-	}
-
-	// 硬盘信息
-	if disk, err := model.GetDiskStats(); err == nil {
-		diskUsed = disk.Used
-		diskTotal = disk.Total
-		diskPercent = disk.Percent
-	} else {
-		diskUsed = 0
-		diskTotal = 1
-		diskPercent = 0
-	}
-
-	// 操作系统和运行时间
-	osName = model.GetOSInfo()
-	uptime = model.GetUptime()
-
+	info := model.GetSystemInfo()
+	db := h.svc.DBInfo()
 	OK(c, gin.H{
-		"cpu_percent": cpuPercent,
-		"cpu_model":   cpuModel,
-		"mem_used":    memUsed,
-		"mem_total":   memTotal,
-		"mem_percent": memPercent,
-		"disk_used":   diskUsed,
-		"disk_total":  diskTotal,
-		"disk_percent": diskPercent,
-		"os_name":     osName,
-		"uptime":      uptime,
+		"cpu_percent":    info.CPUPercent,
+		"cpu_model":      info.CPUModel,
+		"cpu_cores":      info.CPUCores,
+		"load_avg":       info.LoadAvg,
+		"mem_used":       info.MemUsed,
+		"mem_total":      info.MemTotal,
+		"mem_percent":    info.MemPercent,
+		"disk_used":      info.DiskUsed,
+		"disk_total":     info.DiskTotal,
+		"disk_percent":   info.DiskPercent,
+		"os_name":        info.OSName,
+		"hostname":       info.Hostname,
+		"arch":           info.Arch,
+		"system_uptime":  info.SystemUptime,
+		"process_uptime": info.ProcessUptime,
+		"start_time":     info.StartTime,
+		"go_version":     info.GoVersion,
+		"goroutines":     info.Goroutines,
+		"heap_alloc":     info.HeapAlloc,
+		"sys_mem":        info.SysMem,
+		"num_gc":         info.NumGC,
+		"db_version":     db.Version,
+		"db_name":        db.Name,
+		"db_size":        db.SizeMB,
+		"db_tables":      db.TableCount,
 	})
 }
 
@@ -352,9 +331,9 @@ func (h *AdminHandler) BatchUpdateVods(c *gin.Context) {
 // BatchVods 按选中 ID 批量操作视频(删除/审核/待审/移动分类)
 func (h *AdminHandler) BatchVods(c *gin.Context) {
 	var req struct {
-		IDs    []int `json:"ids"`
+		IDs    []int  `json:"ids"`
 		Action string `json:"action"` // delete / audit / unaudit / move
-		TypeID int   `json:"type_id"`
+		TypeID int    `json:"type_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Fail(c, "参数错误: "+err.Error())

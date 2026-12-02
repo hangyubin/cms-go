@@ -113,7 +113,15 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 		}
 	}
 
-	// 5. 批量写入
+	// 5. 采集图片到本地(规则开启时): 下载封面/缩略图/轮播图, 失败保留远程地址不影响前台显示
+	if rule != nil && rule.CollectSyncPicOpt == 1 {
+		all := make([]*model.Vod, 0, len(toInsert)+len(toUpdate))
+		all = append(all, toInsert...)
+		all = append(all, toUpdate...)
+		downloadVodPics(all)
+	}
+
+	// 6. 批量写入
 	added, updated := 0, 0
 	if len(toInsert) > 0 {
 		if err := p.db.CreateInBatches(toInsert, 200).Error; err != nil {

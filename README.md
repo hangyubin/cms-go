@@ -1,10 +1,10 @@
 # iycms-go
 
-基于 [maccms10](https://github.com/hangyubin/maccms10.git)(苹果 CMS)数据结构改造的 **Go 视频站**,单二进制部署,内置**采集引擎**和前台模板系统。
+基于 [maccms10](https://github.com/hangyubin/maccms10.git)(苹果 CMS)数据结构改造的 **Go 视频站**,Go 单文件后端 + 独立主题目录部署,内置**采集引擎**和前台模板系统。
 
 ## 特性
 
-- **纯 Go 单文件**:`go build` 后只有一个可执行文件,前端页面已 `embed` 进二进制,无需 Node / PHP 运行环境
+- **纯 Go 后端**:`go build` 后只有一个可执行文件,后台管理页面已 `embed` 进二进制;前台主题从 `templates/<主题名>/` 读取,主题文件单独下载解压即可,无需 Node / PHP 运行环境
 - **免配置文件启动**:默认配置已内嵌进二进制,**没有 `config.yaml` 也能直接运行**;数据库等配置可通过环境变量 `IYCMS_*` 覆盖(宝塔面板友好)
 - **采集引擎**:goroutine worker 池(默认 10 并发),支持多规则任务、断点续采、固定间隔限速、随机 UA、超时重试、批量入库
 - **兼容 maccms 数据**:直接复用 `mac_` 表结构;首次启动自动建表,旧数据可继续使用
@@ -25,6 +25,7 @@
 ```bash
 go mod tidy
 go build -o iycms-go .
+# 将主题文件解压到 templates/<主题名>/ (仓库自带 templates/mxone 可直接使用)
 ./iycms-go          # 无需 config.yaml, 内置默认配置直接启动
 ```
 

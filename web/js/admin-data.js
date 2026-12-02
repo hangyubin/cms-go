@@ -152,18 +152,6 @@ function adminData(ctx) {
     if (r.code === 0) { elMsg(r.msg); batchUpdateDialog.value = false; loadVods(); }
     else elMsg(r.msg, 'error');
   };
-  // 图表百分比(取最大值归一化)
-  const typeDistPercent = (count) => {
-    const list = stats.value.type_dist || [];
-    const max = Math.max(...list.map(d => d.count), 1);
-    return Math.max(4, Math.round(count / max * 100));
-  };
-  const trendPercent = (count) => {
-    const list = stats.value.trend || [];
-    const max = Math.max(...list.map(d => d.count), 1);
-    return Math.max(4, Math.round(count / max * 100));
-  };
-
   // ---- 分类 ----
   const types = ref([]); const typeLoading = ref(false);
   // 顶级分类(供父分类下拉选择)——在 loadTypes 中直接计算赋值,避免 computed 对 proxy 数组的潜在问题
@@ -323,7 +311,7 @@ function adminData(ctx) {
     filterOptions, filterOptionsLoaded, loadFilterOptions, resetVodQuery, loadTypes, loadVods,
     batchVodAction, toggleVodStatus,
     vodDialog, vodSaving, vodForm, openVodEdit, saveVod, deleteVod, clearVodsByType, clearAllVods,
-    batchUpdateDialog, batchUpdating, batchUpdateForm, openBatchUpdate, doBatchUpdate, typeDistPercent, trendPercent,
+    batchUpdateDialog, batchUpdating, batchUpdateForm, openBatchUpdate, doBatchUpdate,
     types, typeTreeData, typeLoading, parentTypes, typeMap,
     typeDialog, typeSaving, typeForm, openTypeEdit, autoPinyin, saveType, deleteType,
     uploadPoster, uploadSlidePic,

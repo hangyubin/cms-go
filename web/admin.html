@@ -58,6 +58,10 @@
       <button class="menu-toggle" @click="sidebarOpen = !sidebarOpen">☰</button>
       <span class="logo-mark">i</span>
       <span class="logo-text">iycms<span>-go</span></span>
+      <a class="open-site-link" href="/" target="_blank" rel="noopener" title="新窗口打开前台首页">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 3H3v10h10V9.5"/><path d="M9.5 2.5H13.5V6.5"/><path d="M13.5 2.5L7.5 8.5"/></svg>
+        <span>打开网站</span>
+      </a>
     </div>
     <div class="header-right">
       <el-dropdown size="small" trigger="click" @command="setTableDensity" class="density-dropdown">
@@ -77,6 +81,12 @@
 
   <div v-if="token" class="layout">
     <aside class="sidebar" :class="{ open: sidebarOpen }">
+      <!-- 首页(仪表盘): 独立置顶, 不属于任何分组 -->
+      <div class="menu-home-item" :class="{ active: activeTab && activeTab.key === 'dashboard' }" @click="openTab(homeItem)">
+        <span class="menu-item-icon" v-html="iconSvg(homeItem.icon)"></span>
+        <span>{{ homeItem.label }}</span>
+      </div>
+      <div class="menu-home-split"></div>
       <!-- 模块分组(可折叠) -->
       <template v-for="(group, gi) in menuGroups" :key="gi">
         <div class="menu-group-title" @click="toggleGroup(gi)">
@@ -105,50 +115,124 @@
         </div>
       </div>
       <div class="content">
-        <!-- 仪表盘 -->
+        <!-- 仪表盘(首页) -->
         <template v-if="menu === 'dashboard'">
-          <div class="page-title">仪表盘</div>
-          <div class="stat-cards">
-            <div class="stat-card"><div class="icon c1" v-html="iconSvg('🎬')"></div><div class="label">视频总数</div><div class="num">{{ formatNum(stats.vod_count) }}</div></div>
-            <div class="stat-card"><div class="icon c2" v-html="iconSvg('📂')"></div><div class="label">分类数</div><div class="num">{{ formatNum(stats.type_count) }}</div></div>
-            <div class="stat-card"><div class="icon c3" v-html="iconSvg('👤')"></div><div class="label">演员数</div><div class="num">{{ formatNum(stats.actor_count) }}</div></div>
-            <div class="stat-card"><div class="icon c4" v-html="iconSvg('📥')"></div><div class="label">采集任务</div><div class="num">{{ formatNum(stats.task_count) }}</div></div>
-            <div class="stat-card"><div class="icon c5" v-html="iconSvg('⚡')"></div><div class="label">运行中任务</div><div class="num" style="color:#67c23a">{{ formatNum(stats.running_tasks) }}</div></div>
-          </div>
-
-          <!-- 系统信息 -->
-          <div class="content-card" style="margin-top:20px">
-            <div class="card-header">系统信息</div>
-            <div class="card-body">
-              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px">
-                <div style="padding:16px;background:#f8f9fa;border-radius:4px;border-left:3px solid var(--mx-primary)">
-                  <div style="font-size:13px;color:#666;margin-bottom:8px">CPU 使用率</div>
-                  <div style="font-size:24px;font-weight:700;color:#333">{{ sysInfo.cpu_percent || 0 }}%</div>
-                  <div style="margin-top:8px;height:6px;background:#e9ecef;border-radius:3px;overflow:hidden">
-                    <div :style="'width:' + (sysInfo.cpu_percent || 0) + '%;height:100%;background:var(--mx-primary-gradient);transition:width .5s'"></div>
-                  </div>
-                  <div style="font-size:12px;color:#999;margin-top:6px">{{ sysInfo.cpu_model || 'N/A' }}</div>
-                </div>
-                <div style="padding:16px;background:#f8f9fa;border-radius:4px;border-left:3px solid #52c41a">
-                  <div style="font-size:13px;color:#666;margin-bottom:8px">内存使用</div>
-                  <div style="font-size:24px;font-weight:700;color:#333">{{ formatBytes(sysInfo.mem_used) }} / {{ formatBytes(sysInfo.mem_total) }}</div>
-                  <div style="margin-top:8px;height:6px;background:#e9ecef;border-radius:3px;overflow:hidden">
-                    <div :style="'width:' + ((sysInfo.mem_used/sysInfo.mem_total)*100 || 0) + '%;height:100%;background:linear-gradient(90deg,#52c41a,#73d13d);transition:width .5s'"></div>
-                  </div>
-                  <div style="font-size:12px;color:#999;margin-top:6px">使用率: {{ sysInfo.mem_percent || 0 }}%</div>
-                </div>
-                <div style="padding:16px;background:#f8f9fa;border-radius:4px;border-left:3px solid #1890ff">
-                  <div style="font-size:13px;color:#666;margin-bottom:8px">硬盘容量</div>
-                  <div style="font-size:24px;font-weight:700;color:#333">{{ formatBytes(sysInfo.disk_used) }} / {{ formatBytes(sysInfo.disk_total) }}</div>
-                  <div style="margin-top:8px;height:6px;background:#e9ecef;border-radius:3px;overflow:hidden">
-                    <div :style="'width:' + ((sysInfo.disk_used/sysInfo.disk_total)*100 || 0) + '%;height:100%;background:linear-gradient(90deg,#1890ff,#40a9ff);transition:width .5s'"></div>
-                  </div>
-                  <div style="font-size:12px;color:#999;margin-top:6px">使用率: {{ sysInfo.disk_percent || 0 }}%</div>
+          <div class="dash" v-loading="dashboardLoading">
+            <!-- 欢迎横幅 -->
+            <div class="dash-hero">
+              <div class="dash-hero-main">
+                <h2>欢迎回来，<em>{{ adminName }}</em></h2>
+                <p>这里是站点运行概览与服务器实时状态。</p>
+                <div class="dash-hero-tags">
+                  <span class="dash-tag"><i class="dash-dot"></i>站点运行中</span>
+                  <span class="dash-tag">采集规则 {{ formatNum(stats.rule_count) }} 条</span>
+                  <span class="dash-tag">累计播放 {{ formatNum(stats.total_hits) }} 次</span>
+                  <span class="dash-tag">今日播放 {{ formatNum(stats.play_today) }} 次</span>
                 </div>
               </div>
-              <div style="margin-top:16px;padding:12px;background:#fffbe6;border-radius:4px;border:1px solid #ffe58f;font-size:13px;color:#d48806">
-                <div style="margin-bottom:4px"><strong>操作系统:</strong> {{ sysInfo.os_name || 'N/A' }}</div>
-                <div><strong>运行时间:</strong> {{ sysInfo.uptime || 'N/A' }}</div>
+              <div class="dash-hero-side">
+                <div class="dash-clock">{{ clock }}</div>
+                <div class="dash-uptime">程序已运行 {{ sysInfo.process_uptime || '-' }}</div>
+              </div>
+            </div>
+
+            <!-- 核心统计 -->
+            <div class="stat-cards">
+              <div class="stat-card sc1"><div class="icon c1" v-html="iconSvg('🎬')"></div><div class="label">视频总数</div><div class="num">{{ formatNum(stats.vod_count) }}</div><div class="stat-sub">全部影片</div></div>
+              <div class="stat-card sc2"><div class="icon c2" v-html="iconSvg('📈')"></div><div class="label">今日新增</div><div class="num">{{ formatNum(stats.today_added) }}</div><div class="stat-sub">今日入库</div></div>
+              <div class="stat-card sc3"><div class="icon c3" v-html="iconSvg('🔧')"></div><div class="label">待审核</div><div class="num">{{ formatNum(stats.pending_vod) }}</div><div class="stat-sub">等待处理</div></div>
+              <div class="stat-card sc4"><div class="icon c4" v-html="iconSvg('📂')"></div><div class="label">分类数</div><div class="num">{{ formatNum(stats.type_count) }}</div><div class="stat-sub">视频分类</div></div>
+              <div class="stat-card sc5"><div class="icon c5" v-html="iconSvg('👤')"></div><div class="label">演员数</div><div class="num">{{ formatNum(stats.actor_count) }}</div><div class="stat-sub">演员资料</div></div>
+              <div class="stat-card sc6"><div class="icon c6" v-html="iconSvg('⚡')"></div><div class="label">运行中任务</div><div class="num">{{ formatNum(stats.running_tasks) }}</div><div class="stat-sub">实时采集</div></div>
+            </div>
+
+            <!-- 服务器资源 + 系统信息 -->
+            <div class="dash-row">
+              <div class="chart-card">
+                <div class="chart-title">服务器资源</div>
+                <div class="chart-body">
+                  <div class="res-item">
+                    <div class="res-ring" :style="'--val:' + pct(sysInfo.cpu_percent, 100) + ';--ring:#e50914;--ring2:#ff8a5c'">
+                      <span>{{ fmtPct(sysInfo.cpu_percent) }}%</span>
+                    </div>
+                    <div class="res-main">
+                      <div class="res-head"><span>CPU 使用率</span></div>
+                      <div class="res-sub">{{ sysInfo.cpu_model || 'N/A' }} · {{ sysInfo.cpu_cores || 0 }} 核</div>
+                      <div class="res-sub">系统负载 {{ sysInfo.load_avg || 'N/A' }}</div>
+                    </div>
+                  </div>
+                  <div class="res-item">
+                    <div class="res-ring" :style="'--val:' + pct(sysInfo.mem_used, sysInfo.mem_total) + ';--ring:#52c41a;--ring2:#95de64'">
+                      <span>{{ fmtPct(sysInfo.mem_percent) }}%</span>
+                    </div>
+                    <div class="res-main">
+                      <div class="res-head"><span>内存使用</span></div>
+                      <div class="res-sub">{{ formatBytes(sysInfo.mem_used) }} / {{ formatBytes(sysInfo.mem_total) }}</div>
+                      <div class="res-sub">剩余 {{ formatBytes((sysInfo.mem_total || 0) - (sysInfo.mem_used || 0)) }}</div>
+                    </div>
+                  </div>
+                  <div class="res-item">
+                    <div class="res-ring" :style="'--val:' + pct(sysInfo.disk_used, sysInfo.disk_total) + ';--ring:#1890ff;--ring2:#69c0ff'">
+                      <span>{{ fmtPct(sysInfo.disk_percent) }}%</span>
+                    </div>
+                    <div class="res-main">
+                      <div class="res-head"><span>硬盘使用</span></div>
+                      <div class="res-sub">{{ formatBytes(sysInfo.disk_used) }} / {{ formatBytes(sysInfo.disk_total) }}</div>
+                      <div class="res-sub">剩余 {{ formatBytes((sysInfo.disk_total || 0) - (sysInfo.disk_used || 0)) }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">系统信息</div>
+                <div class="chart-body">
+                  <div class="info-grid">
+                    <div class="info-cell"><span>操作系统</span><b :title="sysInfo.os_name">{{ sysInfo.os_name || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>主机名称</span><b :title="sysInfo.hostname">{{ sysInfo.hostname || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>系统架构</span><b>{{ sysInfo.arch || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>系统运行</span><b>{{ sysInfo.system_uptime || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>启动时间</span><b>{{ sysInfo.start_time || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>Go 版本</span><b>{{ sysInfo.go_version || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>协程数</span><b>{{ sysInfo.goroutines || 0 }}</b></div>
+                    <div class="info-cell"><span>进程内存</span><b>{{ formatBytes(sysInfo.heap_alloc) }}</b></div>
+                    <div class="info-cell"><span>数据库</span><b :title="sysInfo.db_name">{{ sysInfo.db_name || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>数据库版本</span><b>{{ sysInfo.db_version || 'N/A' }}</b></div>
+                    <div class="info-cell"><span>数据库大小</span><b>{{ sysInfo.db_size || 0 }} MB</b></div>
+                    <div class="info-cell"><span>数据表数量</span><b>{{ formatNum(sysInfo.db_tables) }}</b></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 热门影片 + 最近采集 -->
+            <div class="dash-row">
+              <div class="chart-card">
+                <div class="chart-title">热门影片 Top8</div>
+                <div class="chart-body">
+                  <div v-if="!(stats.top_vods || []).length" class="dash-empty">暂无影片数据</div>
+                  <div class="top-list">
+                    <div class="top-item" v-for="(v, i) in (stats.top_vods || [])" :key="v.vod_id">
+                      <span class="top-rank" :class="'r' + (i + 1)">{{ i + 1 }}</span>
+                      <img :src="v.vod_pic || picHolder" class="top-pic" />
+                      <span class="top-name" :title="v.vod_name">{{ v.vod_name }}</span>
+                      <span class="top-hits">{{ formatNum(v.vod_hits) }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">最近采集动态</div>
+                <div class="chart-body">
+                  <div v-if="!(stats.recent_logs || []).length" class="dash-empty">暂无采集记录</div>
+                  <div class="log-list">
+                    <div class="log-item" v-for="l in (stats.recent_logs || [])" :key="l.id">
+                      <span class="log-status" :class="'s-' + l.status">{{ { success: '成功', fail: '失败', running: '进行中', stopped: '已停止' }[l.status] || l.status }}</span>
+                      <span class="log-rule">{{ l.rule_name }}</span>
+                      <span class="log-msg" :title="l.message">{{ l.message }}</span>
+                      <span class="log-time">{{ (formatTime(l.created_at) || '').slice(5) }}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -203,14 +287,14 @@
           <el-table :data="vods" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
             border stripe v-loading="vodLoading" empty-text="暂无视频数据" @selection-change="s => vodSelection = s">
             <el-table-column type="selection" width="45" :selectable="r => true"></el-table-column>
-            <el-table-column prop="vod_id" label="ID" width="70" align="right" class-name="col-num"></el-table-column>
+            <el-table-column prop="vod_id" label="ID" width="84" align="right" class-name="col-num"></el-table-column>
             <el-table-column label="海报" width="80">
               <template #default="s">
                 <img :src="s.row.vod_pic || picHolder" class="vod-poster" @click="previewImage(s.row.vod_pic)" />
               </template>
             </el-table-column>
-            <el-table-column prop="vod_name" label="名称" min-width="220" show-overflow-tooltip></el-table-column>
-            <el-table-column label="分类" width="100">
+            <el-table-column prop="vod_name" label="名称" width="200" show-overflow-tooltip></el-table-column>
+            <el-table-column label="分类" min-width="100">
               <template #default="s">{{ typeMap[s.row.type_id] || ('#' + s.row.type_id) }}</template>
             </el-table-column>
             <el-table-column label="推荐" width="70" align="right" class-name="col-num">
@@ -221,8 +305,8 @@
               </template>
             </el-table-column>
             <el-table-column prop="vod_year" label="年份" width="80" align="right" class-name="col-num"></el-table-column>
-            <el-table-column prop="vod_area" label="地区" width="80"></el-table-column>
-            <el-table-column prop="vod_remarks" label="备注" width="90" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="vod_area" label="地区" min-width="90"></el-table-column>
+            <el-table-column prop="vod_remarks" label="备注" min-width="110" show-overflow-tooltip></el-table-column>
             <el-table-column label="状态" width="80" align="center" class-name="col-center">
               <template #default="s">
                 <el-tag :type="s.row.vod_status === 1 ? 'success' : 'warning'" size="small" style="cursor:pointer" @click="toggleVodStatus(s.row)">{{ s.row.vod_status === 1 ? '已审核' : '待审核' }}</el-tag>
@@ -230,9 +314,6 @@
             </el-table-column>
             <el-table-column prop="vod_score" label="评分" width="70" align="right" class-name="col-num"></el-table-column>
             <el-table-column prop="vod_hits" label="人气" width="90" align="right" class-name="col-num"></el-table-column>
-            <el-table-column label="添加时间" width="160">
-              <template #default="s">{{ s.row.vod_time_add ? formatTime(s.row.vod_time_add) : '-' }}</template>
-            </el-table-column>
             <el-table-column label="操作" width="110" fixed="right">
               <template #default="s">
                 <div class="op-actions">
@@ -502,35 +583,58 @@
             <el-table-column label="状态" width="90" align="center" class-name="col-center">
               <template #default="s"><el-tag :type="s.row._running ? 'warning' : 'info'" size="small">{{ s.row._running ? '采集中' : '空闲' }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="操作" width="430" fixed="right">
+            <el-table-column label="操作" width="280" fixed="right">
               <template #default="s">
-                <div class="op-actions" style="gap:6px">
+                <div class="op-actions" style="gap:4px">
                   <el-button size="small" type="success" plain @click="openBindDialog(s.row)">绑定分类</el-button>
-                  <el-dropdown size="small" @command="(cmd) => startCollect(s.row, cmd)" :disabled="s.row._running">
+                  <el-dropdown size="small" trigger="click" @command="(cmd) => startCollect(s.row, cmd)" :disabled="s.row._running">
                     <el-button size="small" type="warning" :disabled="s.row._running">
                       {{ s.row._running ? '采集中' : '开始采集 ↓' }}
                     </el-button>
                     <template #dropdown>
                       <el-dropdown-menu>
-                        <el-dropdown-item command="today">采集今日(增量)</el-dropdown-item>
+                        <el-dropdown-item command="today">采集今日</el-dropdown-item>
                         <el-dropdown-item command="week">采集本周</el-dropdown-item>
                         <el-dropdown-item command="all" divided>采集全部</el-dropdown-item>
                       </el-dropdown-menu>
                     </template>
                   </el-dropdown>
-                  <el-button size="small" @click="openCollectEdit(s.row)">编辑</el-button>
-                  <el-button size="small" type="danger" @click="deleteCollect(s.row)">删除</el-button>
+                  <el-button size="small" text @click="openCollectEdit(s.row)">编辑</el-button>
+                  <el-button size="small" text type="danger" @click="deleteCollect(s.row)">删除</el-button>
                 </div>
               </template>
             </el-table-column>
           </el-table>
 
-          <!-- 采集日志(任务状态统一在日志中体现: 运行中实时面板 + 日志状态列) -->
-          <div class="section-title" style="margin-top:30px">
-            采集日志
-            <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
-              <el-button size="small" type="danger" plain v-if="runningTask" @click="stopAllCollect">停止采集</el-button>
-              <el-dropdown size="small" v-if="resumableTasks.length" @command="(id) => resumeTask(id)">
+          <!-- 采集进度: 运行中实时展示, 无任务时自动隐藏 -->
+          <div v-if="runningTask || resumableTasks.length" class="collect-progress">
+            <div v-if="runningTask" class="live-collect-log">
+              <div class="live-head">
+                <span class="live-dot"></span>
+                <span class="live-title">正在采集 <b>{{ runningTask.collect_name }}</b></span>
+                <span class="live-page">第 {{ runningTask.current_page }}/{{ runningTask.total_pages || '?' }} 页</span>
+                <div class="live-stats">
+                  <span class="live-chip added">新增 <b>{{ liveVodStats(runningTask.collect_name).added }}</b></span>
+                  <span class="live-chip updated">更新 <b>{{ liveVodStats(runningTask.collect_name).updated }}</b></span>
+                  <span class="live-chip skipped">跳过 <b>{{ liveVodStats(runningTask.collect_name).skipped }}</b></span>
+                </div>
+                <el-button size="small" type="danger" plain @click="stopAllCollect">停止采集</el-button>
+              </div>
+              <div class="live-progress">
+                <span :style="{ width: (runningTask.total_pages ? Math.min(100, Math.round(runningTask.current_page / runningTask.total_pages * 100)) : 5) + '%' }"></span>
+              </div>
+              <div class="live-body">
+                <div class="live-line" v-for="(v, i) in liveVodsFor(runningTask.collect_name)" :key="i">
+                  <span class="live-status" :class="'st-' + v.status">{{ {added:'新增',updated:'更新',skipped:'跳过'}[v.status] || v.status }}</span>
+                  <span class="live-name">《{{ v.name }}》</span>
+                  <span class="live-type" v-if="v.type_name">{{ v.type_name }}</span>
+                </div>
+                <div v-if="!liveVodsFor(runningTask.collect_name).length" class="live-empty">等待接口响应, 正在采集第 1 页...</div>
+              </div>
+            </div>
+            <div v-else class="resume-bar">
+              <span class="resume-text">有 {{ resumableTasks.length }} 个未完成的采集任务</span>
+              <el-dropdown size="small" @command="(id) => resumeTask(id)">
                 <el-button size="small" type="success" plain>继续采集 ↓</el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -538,113 +642,9 @@
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
-              <el-popconfirm title="确认清空全部采集日志? 运行中的采集任务将被停止" @confirm="clearCollectLogs">
-                <template #reference><el-button size="small" type="danger" plain>清空日志</el-button></template>
-              </el-popconfirm>
             </div>
+            <div v-if="runningTask && runningTask.error_msg" class="live-error">{{ runningTask.error_msg }}</div>
           </div>
-
-          <!-- 苹果CMS式实时采集日志: 逐条影片处理记录滚动输出(有任务运行时显示) -->
-          <div v-if="runningTask" class="live-collect-log" style="margin-bottom:12px">
-            <div class="live-head">
-              <span class="live-dot"></span>
-              <span>正在采集 {{ runningTask.collect_name }} · 第 {{ runningTask.current_page }}/{{ runningTask.total_pages || '?' }} 页</span>
-              <span class="live-stats">新增 <b style="color:#67c23a">{{ liveVodStats(runningTask.collect_name).added }}</b> · 更新 <b style="color:#e6a23c">{{ liveVodStats(runningTask.collect_name).updated }}</b> · 跳过 <b style="color:#909399">{{ liveVodStats(runningTask.collect_name).skipped }}</b></span>
-            </div>
-            <div class="live-body">
-              <div class="live-line" v-for="(v, i) in liveVodsFor(runningTask.collect_name)" :key="i">
-                <span class="live-status" :class="'st-' + v.status">{{ {added:'新增',updated:'更新',skipped:'跳过'}[v.status] || v.status }}</span>
-                <span class="live-name">《{{ v.name }}》</span>
-                <span class="live-type" v-if="v.type_name">{{ v.type_name }}</span>
-              </div>
-              <div v-if="!liveVodsFor(runningTask.collect_name).length" class="live-empty">等待接口响应, 正在采集第 1 页...</div>
-            </div>
-          </div>
-          <div v-if="runningTask && runningTask.error_msg" style="color:#f56c6c;font-size:12px;margin-bottom:8px">{{ runningTask.error_msg }}</div>
-
-          <!-- 日志筛选工具栏 -->
-          <div style="display:flex;align-items:center;gap:8px;margin:18px 0 8px">
-            <el-select v-model="logQuery.status" placeholder="状态" clearable size="small" style="width:90px" @change="logQuery.page=1;loadCollectLogs()">
-              <el-option label="成功" value="success"></el-option><el-option label="失败" value="fail"></el-option>
-            </el-select>
-            <span style="margin-left:auto;color:#909399;font-size:12px">共 {{ logTotal }} 条</span>
-          </div>
-          <el-table :data="collectLogs" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
-            border stripe v-loading="logLoading" empty-text="暂无采集日志">
-            <el-table-column label="时间" width="160" class-name="col-time">
-              <template #default="s">{{ formatTime(s.row.created_at) }}</template>
-            </el-table-column>
-            <el-table-column prop="rule_name" label="规则" min-width="120" show-overflow-tooltip></el-table-column>
-            <el-table-column label="动作" width="90" align="center" class-name="col-center">
-              <template #default="s">
-                <el-tag size="small" :type="{'collect':'','timer_trigger':'warning','interval':'success','manual':'primary','resume':'warning','bind':'success','auto_interval':'success','retry':'danger'}[s.row.action] || 'info'">{{ {'collect':'采集','timer_trigger':'定时','interval':'间隔','manual':'手动','resume':'续采','bind':'绑定','auto_interval':'自动(旧)','retry':'重试'}[s.row.action] || s.row.action }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="70" align="center" class-name="col-center">
-              <template #default="s">
-                <el-tag size="small" :type="{'success':'success','fail':'danger','running':'warning','stopped':'info'}[s.row.status] || 'info'">{{ {'success':'成功','fail':'失败','running':'运行','stopped':'已停止'}[s.row.status] || s.row.status }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="message" label="信息" min-width="180" show-overflow-tooltip></el-table-column>
-            <el-table-column label="详情" width="60" align="center" class-name="col-center">
-              <template #default="s">
-                <el-button v-if="s.row.detail" size="small" text type="primary" @click="openLogDetail(s.row)">查看</el-button>
-                <span v-else class="text-muted" style="font-size:12px">-</span>
-              </template>
-            </el-table-column>
-          </el-table>
-          <div style="display:flex;justify-content:flex-end;margin-top:10px" v-if="logTotal > logQuery.pagesize">
-            <el-pagination background layout="prev, pager, next" :total="logTotal" :page-size="logQuery.pagesize"
-              :current-page="logQuery.page" @current-change="p=>{logQuery.page=p;loadCollectLogs()}"></el-pagination>
-          </div>
-
-          <!-- 日志详情: 居中模态对话框(替代原 popover, 避免气泡靠下) -->
-          <el-dialog v-model="logDetailVisible" title="日志详情" width="760" align-center class="log-detail-dialog">
-            <template v-if="logDetailRow">
-              <template v-if="detailView(logDetailRow.detail)">
-                <!-- 基础统计: 完成日志含页数/总数等字段, 过程日志含页码/解析条数, 始终展示 -->
-                <div style="display:flex;gap:10px;margin-bottom:8px;flex-wrap:wrap" v-if="detailView(logDetailRow.detail).pages !== undefined || detailView(logDetailRow.detail).parsed !== undefined || detailView(logDetailRow.detail).failed">
-                  <span v-if="detailView(logDetailRow.detail).page !== undefined">第 <b>{{ detailView(logDetailRow.detail).page }}</b> 页</span>
-                  <span v-if="detailView(logDetailRow.detail).pages !== undefined">共 <b>{{ detailView(logDetailRow.detail).pages }}</b> 页</span>
-                  <span v-if="detailView(logDetailRow.detail).parsed !== undefined">解析 <b>{{ detailView(logDetailRow.detail).parsed }}</b> 条</span>
-                  <span v-if="detailView(logDetailRow.detail).total !== undefined">总数 <b>{{ detailView(logDetailRow.detail).total }}</b></span>
-                  <span v-if="detailView(logDetailRow.detail).success !== undefined">成功 <b>{{ detailView(logDetailRow.detail).success }}</b></span>
-                  <span v-if="detailView(logDetailRow.detail).fail !== undefined" style="color:#f56c6c">失败 <b>{{ detailView(logDetailRow.detail).fail }}</b></span>
-                  <span v-if="detailView(logDetailRow.detail).added !== undefined">新增 <b>{{ detailView(logDetailRow.detail).added }}</b> 部</span>
-                  <span v-if="detailView(logDetailRow.detail).updated !== undefined">更新 <b>{{ detailView(logDetailRow.detail).updated }}</b> 部</span>
-                  <span v-if="detailView(logDetailRow.detail).skipped" style="color:#909399">跳过 <b>{{ detailView(logDetailRow.detail).skipped }}</b> 条</span>
-                  <span v-if="detailView(logDetailRow.detail).failed" style="color:#f56c6c">本页采集失败</span>
-                  <span v-if="detailView(logDetailRow.detail).duration !== undefined">耗时 <b>{{ detailView(logDetailRow.detail).duration }}</b>s</span>
-                </div>
-                <div v-if="detailView(logDetailRow.detail).types && detailView(logDetailRow.detail).types.length">
-                  <div style="font-weight:600;margin-bottom:4px">分类统计</div>
-                  <table style="width:100%;border-collapse:collapse;font-size:12px">
-                    <tr v-for="t in detailView(logDetailRow.detail).types" :key="t.type_id">
-                      <td style="padding:3px 6px;border-bottom:1px solid #eee">{{ t.type_name || ('#' + t.type_id) }}</td>
-                      <td style="padding:3px 6px;border-bottom:1px solid #eee;color:#67c23a">新增 {{ t.added }}</td>
-                      <td style="padding:3px 6px;border-bottom:1px solid #eee;color:#e6a23c">更新 {{ t.updated }}</td>
-                    </tr>
-                  </table>
-                </div>
-                <div v-if="detailView(logDetailRow.detail).vods && detailView(logDetailRow.detail).vods.length" style="margin-top:8px">
-                  <div style="font-weight:600;margin-bottom:4px">影片处理明细</div>
-                  <div style="max-height:260px;overflow:auto;font-size:12px;color:#606266;line-height:2">
-                    <div v-for="(v, i) in detailView(logDetailRow.detail).vods" :key="i">
-                      <el-tag size="small" :type="{added:'success',updated:'warning',skipped:'info'}[v.status] || 'info'" style="margin-right:6px">{{ {added:'新增',updated:'更新',skipped:'跳过'}[v.status] || v.status }}</el-tag>
-                      <span>《{{ v.name }}》</span><span v-if="v.type_name" style="color:#c0c4cc"> ({{ v.type_name }})</span>
-                    </div>
-                  </div>
-                </div>
-                <div v-if="detailView(logDetailRow.detail).new_names && detailView(logDetailRow.detail).new_names.length" style="margin-top:8px">
-                  <div style="font-weight:600;margin-bottom:4px">新增影片</div>
-                  <div style="max-height:260px;overflow:auto;font-size:12px;color:#606266;line-height:1.8">{{ detailView(logDetailRow.detail).new_names.join('、') }}</div>
-                </div>
-                <!-- 兜底: 无任何可结构化字段时展示原始 JSON, 避免弹窗空白 -->
-                <pre v-if="detailView(logDetailRow.detail).pages === undefined && detailView(logDetailRow.detail).parsed === undefined && !(detailView(logDetailRow.detail).types && detailView(logDetailRow.detail).types.length) && !detailView(logDetailRow.detail).failed" style="white-space:pre-wrap;font-size:12px;max-height:300px;overflow:auto;margin:0">{{ JSON.stringify(detailView(logDetailRow.detail), null, 2) }}</pre>
-              </template>
-              <pre v-else style="white-space:pre-wrap;font-size:12px;max-height:300px;overflow:auto;margin:0">{{ logDetailRow.detail }}</pre>
-            </template>
-          </el-dialog>
 
           <!-- 规则编辑 -->
           <el-dialog v-model="collectDialog" :title="collectForm.collect_id ? '编辑采集规则' : '新增采集规则'" class="collect-dialog">
@@ -671,6 +671,12 @@
                   <el-radio :value="0">自动入库</el-radio>
                   <el-radio :value="1">仅测试</el-radio>
                 </el-radio-group>
+              </el-form-item>
+              <el-form-item label="采集图片">
+                <el-switch v-model="collectForm.collect_sync_pic_opt" :active-value="1" :inactive-value="0" active-text="下载到本地" inactive-text="保留远程地址" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">
+                  开启后采集时把封面图片下载到程序目录 uploads/vod/ 下, 前台访问 /uploads 显示, 可规避资源站防盗链导致图片失效; 关闭则保留资源站远程图片地址, 不影响前台图片显示
+                </div>
               </el-form-item>
               <el-form-item label="去重过滤">
                 <el-switch v-model="collectForm.collect_filter" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="关闭" />
@@ -718,7 +724,7 @@
                   <el-radio value="week">本周</el-radio>
                   <el-radio value="all">全部</el-radio>
                 </el-radio-group>
-                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">自动采集(定时/间隔触发)时的采集范围, 每条规则独立设置; 手动「开始采集」可单独选范围</div>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">自动采集(定时/间隔触发)时的采集范围, 每条规则独立设置</div>
               </el-form-item>
             </el-form>
             <template #footer>
@@ -790,7 +796,7 @@
           <el-table :data="players" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
             border stripe v-loading="playerLoading" empty-text="暂无播放器, 请先新增">
             <el-table-column prop="player_id" label="ID" width="60" align="right" class-name="col-num"></el-table-column>
-            <el-table-column prop="player_name" label="播放器名称" min-width="140"></el-table-column>
+            <el-table-column prop="player_name" label="播放器名称" width="180" show-overflow-tooltip></el-table-column>
             <el-table-column prop="player_flag" label="flag" width="120" align="center" class-name="col-center">
               <template #default="s"><el-tag size="small" type="primary">{{ s.row.player_flag }}</el-tag></template>
             </el-table-column>
@@ -944,6 +950,7 @@
           <el-card style="max-width:860px;margin-bottom:20px">
             <template #header>
               <span style="font-weight:600">前台主题模板</span>
+              <el-button type="primary" size="small" style="margin-left:16px" @click="themeUploadVisible = true">上传主题</el-button>
               <span style="color:#909399;font-size:12px;margin-left:12px">模板位于程序运行目录 templates/ 下, 第三方模板解压到该目录即可被识别, 切换后立即生效无需重启</span>
             </template>
             <el-table :data="themes" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
@@ -966,10 +973,36 @@
               </el-table-column>
             </el-table>
             <div style="margin-top:14px;color:#909399;font-size:12px;line-height:1.8">
-              <div>· 首次运行时会自动将内置默认主题释放到 templates/mxone, 修改该目录下的模板/CSS/JS 后刷新页面即可生效(热重载, 无需重启)。</div>
-              <div>· 安装第三方模板: 将主题目录(含 vod/layout.html 与 theme.yaml)解压到 templates/ 下, 点击「启用」即可切换。</div>
+              <div>· 程序不再内置前台主题, 主题文件统一放在 templates/&lt;主题名&gt;/ 目录; 修改模板/CSS/JS 后刷新页面即可生效(热重载, 无需重启)。</div>
+              <div>· 安装主题: 点击「上传主题」选择 zip 压缩包(需包含 vod/layout.html), 或手动解压到 templates/ 目录; 主题配置会写入该目录的 theme-config.yaml。</div>
             </div>
           </el-card>
+
+          <!-- 上传主题对话框 -->
+          <el-dialog v-model="themeUploadVisible" title="上传主题包" width="440px" :close-on-click-modal="false">
+            <el-upload
+              ref="themeUploadRef"
+              :auto-upload="false"
+              :limit="1"
+              accept=".zip"
+              drag
+              :on-change="onThemeFileChange"
+              :file-list="themeFileList"
+              :on-remove="() => { themeFileList = []; themeFile = null; }"
+            >
+              <div style="padding:20px 0;text-align:center">
+                <div style="font-size:32px;margin-bottom:8px">📦</div>
+                <div style="font-size:14px;color:#606266">拖拽 zip 文件到此处, 或<em style="color:#409eff">点击选择</em></div>
+                <div style="font-size:12px;color:#909399;margin-top:8px">zip 内需包含 vod/layout.html, 支持一层嵌套目录(如 mytheme/vod/...)</div>
+              </div>
+            </el-upload>
+            <template #footer>
+              <el-button @click="themeUploadVisible = false">取消</el-button>
+              <el-button type="primary" :loading="themeUploading" :disabled="!themeFile" @click="doThemeUpload">
+                {{ themeUploading ? '上传中...' : '开始上传' }}
+              </el-button>
+            </template>
+          </el-dialog>
 
           <!-- 主题配置面板(当前主题) -->
           <el-card style="max-width:860px">
@@ -1024,19 +1057,11 @@
                       <el-option label="升序" value="asc"></el-option>
                     </el-select>
                   </el-form-item>
-                  <el-divider content-position="left">最新更新</el-divider>
-                  <el-form-item label="模块开关"><el-switch v-model="themeCfg.home.latest.enable"></el-switch></el-form-item>
-                  <el-form-item label="模块标题">
-                    <el-input v-model="themeCfg.home.latest.title" placeholder="默认: 最新更新"></el-input>
-                  </el-form-item>
-                  <el-form-item label="展示数量">
-                    <el-input-number v-model="themeCfg.home.latest.count" :min="1" :max="60"></el-input-number>
-                  </el-form-item>
                   <el-divider content-position="left">热门推荐</el-divider>
                   <el-form-item label="模块开关"><el-switch v-model="themeCfg.home.hot.enable"></el-switch></el-form-item>
-                  <el-form-item label="推荐度门槛">
+                  <el-form-item label="推荐度">
                     <el-input-number v-model="themeCfg.home.hot.recommend" :min="1" :max="8"></el-input-number>
-                    <span style="color:#909399;font-size:12px;margin-left:10px">只展示推荐度该值~8的影片, 9为首页Hero幻灯专用, 未推荐(0)不显示</span>
+                    <span style="color:#909399;font-size:12px;margin-left:10px">只展示推荐度等于该值的影片</span>
                   </el-form-item>
                   <el-form-item label="模块标题">
                     <el-input v-model="themeCfg.home.hot.title" placeholder="默认: 热门推荐"></el-input>
@@ -1062,7 +1087,6 @@
             <div style="margin-top:8px">
               <el-button type="primary" :loading="cfgSaving" @click="saveThemeCfg">保存配置</el-button>
               <el-button @click="loadThemeCfg">重新加载</el-button>
-              <el-button type="warning" plain @click="syncTheme">同步内置模板</el-button>
               <span style="color:#909399;font-size:12px;margin-left:10px">保存后前台首页与全站页头/页脚立即生效</span>
             </div>
           </el-card>
@@ -1093,11 +1117,11 @@
             <el-table-column label="头像" width="70" align="center" class-name="col-center">
               <template #default="s"><img :src="s.row.actor_pic || picHolder" class="vod-poster" style="width:40px;height:54px;box-shadow:none" /></template>
             </el-table-column>
-            <el-table-column prop="actor_name" label="姓名" min-width="140" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="actor_name" label="姓名" width="180" show-overflow-tooltip></el-table-column>
             <el-table-column label="性别" width="70" align="center" class-name="col-center">
               <template #default="s">{{ ['女','男','其他'][s.row.actor_sex] || '-' }}</template>
             </el-table-column>
-            <el-table-column prop="actor_area" label="地区" width="90"></el-table-column>
+            <el-table-column prop="actor_area" label="地区" width="120" show-overflow-tooltip></el-table-column>
             <el-table-column prop="actor_hits" label="人气" width="90" align="right" class-name="col-num"></el-table-column>
             <el-table-column prop="actor_score" label="评分" width="70" align="right" class-name="col-num"></el-table-column>
             <el-table-column label="状态" width="80" align="center" class-name="col-center">

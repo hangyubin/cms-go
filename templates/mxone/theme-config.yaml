@@ -1,0 +1,27 @@
+site:
+    title: 影视Go
+    logo_light: ""
+    logo_dark: ""
+    favicon: ""
+    search_placeholder: 搜索影片 / 演员 / 导演
+    footer_text: ""
+home:
+    slide:
+        enable: true
+        recommend: 9
+        max_num: 9
+        sort: recommend
+        order: desc
+    latest:
+        enable: false
+        title: 最新更新
+        count: 18
+    hot:
+        enable: true
+        title: 热门推荐
+        count: 18
+        recommend: 1
+    types:
+        enable: true
+        count: 12
+        sort: time

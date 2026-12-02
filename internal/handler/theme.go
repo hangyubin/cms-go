@@ -55,11 +55,30 @@ func (h *ThemeHandler) SaveConfig(c *gin.Context) {
 	OKMsg(c, "已保存主题配置, 前台立即生效", nil)
 }
 
-// Sync 将内置模板同步到当前主题目录(升级程序后刷新模板文件, 保留主题配置)
-func (h *ThemeHandler) Sync(c *gin.Context) {
-	if err := h.mgr.SyncBuiltin(); err != nil {
+// Upload 上传主题 zip 包并解压到 templates/ 目录
+func (h *ThemeHandler) Upload(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		Fail(c, "请选择 zip 文件")
+		return
+	}
+	defer file.Close()
+
+	// 限制文件大小 50MB
+	const maxSize = 50 << 20
+	if header.Size > maxSize {
+		Fail(c, "文件超过 50MB 限制")
+		return
+	}
+	if header.Size == 0 {
+		Fail(c, "文件为空")
+		return
+	}
+
+	name, err := h.mgr.InstallTheme(file, header.Size)
+	if err != nil {
 		Fail(c, err.Error())
 		return
 	}
-	OKMsg(c, "已同步内置模板到当前主题", gin.H{"build_tag": h.mgr.BuildTag()})
+	OKMsg(c, "主题安装成功: "+name, gin.H{"name": name})
 }

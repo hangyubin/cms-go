@@ -90,10 +90,42 @@ function adminSystem(ctx) {
     else elMsg(r.msg, 'error');
   };
 
+  // ---- 上传主题包 ----
+  const themeUploadVisible = ref(false);
+  const themeUploading = ref(false);
+  const themeFile = ref(null);
+  const themeFileList = ref([]);
+  const themeUploadRef = ref(null);
+  const onThemeFileChange = (file) => {
+    themeFile.value = file.raw;
+    themeFileList.value = [file];
+  };
+  const doThemeUpload = async () => {
+    if (!themeFile.value) { elMsg('请选择 zip 文件', 'warning'); return; }
+    themeUploading.value = true;
+    const fd = new FormData();
+    fd.append('file', themeFile.value);
+    try {
+      const r = await http('/theme/upload', { method: 'POST', body: fd });
+      if (r.code === 0) {
+        elMsg(r.msg || '主题安装成功');
+        themeUploadVisible.value = false;
+        themeFile.value = null;
+        themeFileList.value = [];
+        loadThemes();
+      } else {
+        elMsg(r.msg || '上传失败', 'error');
+      }
+    } catch (e) {
+      elMsg('上传失败: ' + (e.message || e), 'error');
+    }
+    themeUploading.value = false;
+  };
+
   // ---- 主题配置面板 ----
   const cfgTab = ref('site');
   const cfgSaving = ref(false);
-  const themeCfg = ref({ site: {}, home: { slide: {}, latest: {}, hot: {}, types: {} } });
+  const themeCfg = ref({ site: {}, home: { slide: {}, hot: {}, types: {} } });
   const currentThemeName = computed(() => {
     const t = themes.value.find(t => t.current);
     return t ? t.title : '(未选择)';
@@ -114,15 +146,6 @@ function adminSystem(ctx) {
     if (r.code === 0) elMsg('已保存, 前台立即生效');
     else elMsg(r.msg, 'error');
   };
-  const syncTheme = async () => {
-    try {
-      await ElementPlus.ElMessageBox.confirm('将用程序内置模板覆盖当前主题目录下的 vod/css/js/vendor/images 文件(保留 theme.yaml 与 theme-config.yaml)。升级程序后点此同步, 前台模板立即更新。', '同步内置模板', { type: 'warning' });
-    } catch (e) { return; }
-    const r = await http('/theme/sync', { method: 'POST' });
-    if (r.code === 0) { elMsg('已同步内置模板, 前台立即生效'); loadThemeCfg(); }
-    else elMsg(r.msg, 'error');
-  };
-
   // ---- 数据库管理 ----
   const dbTables = ref([]);
   const dbLoading = ref(false);
@@ -153,7 +176,8 @@ function adminSystem(ctx) {
     settings, settingSaving, loadSettings, saveSettings,
     pwdForm, pwdSaving, changePassword,
     themes, themeLoading, loadThemes, switchTheme,
-    cfgTab, cfgSaving, themeCfg, currentThemeName, loadThemeCfg, saveThemeCfg, syncTheme,
+    themeUploadVisible, themeUploading, themeFile, themeFileList, themeUploadRef, onThemeFileChange, doThemeUpload,
+    cfgTab, cfgSaving, themeCfg, currentThemeName, loadThemeCfg, saveThemeCfg,
     dbTables, dbLoading, dbOptimizing, loadTables, optimizeTable, optimizeAllTables,
   };
   Object.assign(ctx, api);

@@ -49,47 +49,72 @@ func (s *AdminService) Login(username, password, clientIP string) (int, string, 
 
 // DashboardData 后台统计面板数据
 type DashboardData struct {
-	VodCount   int64          `json:"vod_count"`
-	TypeCount  int64          `json:"type_count"`
-	ActorCount int64          `json:"actor_count"`
-	TaskCount  int64          `json:"task_count"`
-	TypeDist   []TypeDistItem `json:"type_dist"`
-	Trend      []TrendItem    `json:"trend"`
+	VodCount   int64              `json:"vod_count"`
+	TypeCount  int64              `json:"type_count"`
+	ActorCount int64              `json:"actor_count"`
+	RuleCount  int64              `json:"rule_count"`
+	TodayAdded int64              `json:"today_added"`
+	PendingVod int64              `json:"pending_vod"`
+	TotalHits  int64              `json:"total_hits"`
+	PlayToday  int64              `json:"play_today"`
+	TopVods    []TopVodItem       `json:"top_vods"`
+	RecentLogs []model.CollectLog `json:"recent_logs"`
 }
 
-// TypeDistItem 分类视频分布项
-type TypeDistItem struct {
-	Name  string `json:"name"`
-	Count int64  `json:"count"`
+// TopVodItem 热门影片项
+type TopVodItem struct {
+	VodID   int    `json:"vod_id"`
+	VodName string `json:"vod_name"`
+	VodHits int64  `json:"vod_hits"`
+	VodPic  string `json:"vod_pic"`
 }
 
-// TrendItem 最近 N 天新增视频趋势项
-type TrendItem struct {
-	Day   string `json:"day"`
-	Count int64  `json:"count"`
-}
-
-// Dashboard 统计面板聚合查询(视频/分类/演员/任务数量 + 分类分布 Top10 + 近 7 天趋势)
+// Dashboard 统计面板聚合查询(数量统计 + 热门影片 + 最近采集日志)
 func (s *AdminService) Dashboard() *DashboardData {
 	d := &DashboardData{}
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+
 	s.db.Model(&model.Vod{}).Count(&d.VodCount)
+	s.db.Model(&model.Vod{}).Where("vod_time_add >= ?", todayStart).Count(&d.TodayAdded)
+	s.db.Model(&model.Vod{}).Where("vod_status = 0").Count(&d.PendingVod)
 	s.db.Model(&model.Type{}).Count(&d.TypeCount)
 	s.db.Model(&model.Actor{}).Count(&d.ActorCount)
-	s.db.Model(&model.CollectTask{}).Count(&d.TaskCount)
+	s.db.Model(&model.Collect{}).Count(&d.RuleCount)
+	s.db.Model(&model.PlayLog{}).Where("created_at >= ?", todayStart).Count(&d.PlayToday)
+	s.db.Model(&model.Vod{}).Select("COALESCE(SUM(vod_hits), 0)").Scan(&d.TotalHits)
 
-	s.db.Table("mac_type").
-		Select("mac_type.type_name AS name, COUNT(mac_vod.vod_id) AS count").
-		Joins("LEFT JOIN mac_vod ON mac_vod.type_id = mac_type.type_id").
-		Where("mac_type.type_mid = ?", 1).
-		Group("mac_type.type_id").
-		Order("count DESC").
-		Limit(10).
-		Scan(&d.TypeDist)
+	// 热门影片 Top8(按累计人气)
+	s.db.Model(&model.Vod{}).
+		Select("vod_id, vod_name, vod_hits, vod_pic").
+		Order("vod_hits DESC").
+		Limit(8).
+		Scan(&d.TopVods)
 
-	s.db.Raw(`SELECT DATE(FROM_UNIXTIME(vod_time_add)) AS day, COUNT(*) AS count
-		FROM mac_vod WHERE vod_time_add > ? GROUP BY day ORDER BY day ASC`,
-		time.Now().AddDate(0, 0, -7).Unix()).Scan(&d.Trend)
+	// 最近采集日志(首页动态展示): 不返回 detail, 避免大字段拖慢首页
+	s.db.Select("id, collect_id, rule_name, action, status, message, created_at").
+		Order("id DESC").Limit(6).Find(&d.RecentLogs)
+
 	return d
+}
+
+// DBInfo 数据库概要信息(供后台首页展示)
+type DBInfo struct {
+	Version    string  `json:"db_version"`
+	Name       string  `json:"db_name"`
+	SizeMB     float64 `json:"db_size"`
+	TableCount int64   `json:"db_tables"`
+}
+
+// DBInfo 查询数据库版本/名称/体积/表数量(忽略单项查询失败, 返回已有结果)
+func (s *AdminService) DBInfo() DBInfo {
+	var info DBInfo
+	s.db.Raw("SELECT VERSION()").Scan(&info.Version)
+	s.db.Raw("SELECT COALESCE(DATABASE(), '')").Scan(&info.Name)
+	s.db.Raw(`SELECT IFNULL(ROUND(SUM(data_length + index_length) / 1048576, 2), 0)
+		FROM information_schema.tables WHERE table_schema = DATABASE()`).Scan(&info.SizeMB)
+	s.db.Raw(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()`).Scan(&info.TableCount)
+	return info
 }
 
 // ---------- 认证 ----------

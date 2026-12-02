@@ -100,6 +100,18 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// Save 将配置序列化为 yaml 写入指定路径(用于安装引导完成后持久化)。
+func Save(path string, c *Config) error {
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("序列化配置失败: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("写入配置文件 %s 失败: %w", path, err)
+	}
+	return nil
+}
+
 // 补齐缺失项的默认值(针对外部配置文件缺字段的情况)
 func (c *Config) setDefaults() {
 	def := Default()
@@ -165,7 +177,12 @@ func (c *Config) setDefaults() {
 // 环境变量覆盖: 宝塔面板 Go 项目管理器可直接配置
 func (c *Config) applyEnv() {
 	if v := os.Getenv("IYCMS_PORT"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.Server.Port = n
+		}
+	} else if v := os.Getenv("PORT"); v != "" {
+		// 兼容宝塔 Go 项目管理器等平台通过 PORT 环境变量指定监听端口
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Server.Port = n
 		}
 	}

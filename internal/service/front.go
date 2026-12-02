@@ -144,9 +144,8 @@ func buildPageData(page, pageSize int, total int64) *PageData {
 
 // HomeData 首页数据
 type HomeData struct {
-	Types []TypeItem `json:"types"`
+	Types  []TypeItem  `json:"types"`
 	Slides []model.Vod `json:"slides"`
-	Latest []model.Vod `json:"latest"`
 	Hot    []model.Vod `json:"hot"`
 }
 
@@ -216,25 +215,14 @@ func (s *FrontService) GetHome(cfg *theme.Config) (*HomeData, error) {
 		}
 	}
 
-	// ---- 最新更新 -------
-	if cfg.Home.Latest.Enable {
-		q := s.db.Where("vod_status = 1").Order("vod_time DESC")
-		if n := cfg.Home.Latest.Count; n > 0 {
-			q = q.Limit(n)
-		} else {
-			q = q.Limit(18)
-		}
-		q.Find(&home.Latest)
-	}
-
-	// ---- 热门推荐(推荐度 1-8, 9 为 Hero 幻灯专用, 0=未推荐不显示) -------
+	// ---- 热门推荐(推荐度精确匹配, 只展示 vod_recommend = 配置值的影片) -------
 	if cfg.Home.Hot.Enable {
 		q := s.db.Where("vod_status = 1")
 		n := cfg.Home.Hot.Recommend
 		if n < 1 {
 			n = 1 // 未推荐(推荐度 0)的不展示
 		}
-		q = q.Where("vod_recommend BETWEEN ? AND 8", n)
+		q = q.Where("vod_recommend = ?", n)
 		q = q.Order("vod_hits DESC")
 		if n := cfg.Home.Hot.Count; n > 0 {
 			q = q.Limit(n)

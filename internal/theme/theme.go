@@ -1,12 +1,14 @@
-// Package theme 前台主题管理: 主题目录扫描、内置主题释放、当前主题选择与运行时切换。
+// Package theme 前台主题管理: 主题目录扫描、当前主题选择与运行时切换。
 //
-// 主题目录约定: 程序运行目录下 templates/<主题名>/，包含 vod/ 页面模板与 css/js/vendor/images 静态资源。
-// 首次启动时若默认主题不存在, 从编译内置(embed)释放到 templates/mxone。
-// 当前主题优先级: 环境变量 IYCMS_TEMPLATE_DIR > config template_dir > templates/selected 状态文件(后台切换) > 自动检测 templates/mxone > 内置兜底。
+// 主题目录约定: 程序运行目录下 templates/<主题名>/，包含 vod/ 页面模板与 css/js/images 静态资源。
+// 程序不再内置前台主题, 启动时仅从 templates/ 扫描已解压的主题; 无可用主题时启动失败并提示解压路径。
+// 当前主题优先级: 环境变量 IYCMS_TEMPLATE_DIR > config template_dir > templates/selected 状态文件(后台切换) > templates/mxone > 任意有效主题。
 package theme
 
 import (
+	"archive/zip"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -49,10 +51,9 @@ type SiteConfig struct {
 
 // HomeConfig 首页模块配置
 type HomeConfig struct {
-	Slide  SlideCfg  `yaml:"slide" json:"slide"`   // 轮播幻灯
-	Latest ModuleCfg `yaml:"latest" json:"latest"` // 最新更新
-	Hot    HotCfg    `yaml:"hot" json:"hot"`       // 热门推荐
-	Types  TypesCfg  `yaml:"types" json:"types"`   // 分类专区
+	Slide SlideCfg `yaml:"slide" json:"slide"` // 轮播幻灯
+	Hot   HotCfg   `yaml:"hot" json:"hot"`     // 热门推荐
+	Types TypesCfg `yaml:"types" json:"types"` // 分类专区
 }
 
 // SlideCfg 轮播幻灯配置
@@ -64,7 +65,7 @@ type SlideCfg struct {
 	Order     string `yaml:"order" json:"order"`         // 顺序: desc/asc
 }
 
-// ModuleCfg 通用视频模块配置(最新)
+// ModuleCfg 通用视频模块配置(已废弃, 保留兼容旧配置文件解析)
 type ModuleCfg struct {
 	Enable bool   `yaml:"enable" json:"enable"` // 模块开关
 	Title  string `yaml:"title" json:"title"`   // 模块标题
@@ -76,7 +77,7 @@ type HotCfg struct {
 	Enable    bool   `yaml:"enable" json:"enable"`       // 模块开关
 	Title     string `yaml:"title" json:"title"`         // 模块标题
 	Count     int    `yaml:"count" json:"count"`         // 展示数量(0=默认18)
-	Recommend int    `yaml:"recommend" json:"recommend"` // 推荐度门槛(1-8, 只展示推荐度该值~8 的影片; 9 为 Hero 幻灯专用)
+	Recommend int    `yaml:"recommend" json:"recommend"` // 推荐度(精确匹配: 只展示 vod_recommend = 该值的影片)
 }
 
 // TypesCfg 分类专区配置
@@ -94,10 +95,9 @@ func DefaultConfig() *Config {
 			SearchPlaceholder: "搜索影片 / 演员 / 导演",
 		},
 		Home: HomeConfig{
-			Slide:  SlideCfg{Enable: true, Recommend: 9, MaxNum: 9, Sort: "recommend", Order: "desc"},
-			Latest: ModuleCfg{Enable: true, Title: "最新更新", Count: 18},
-			Hot:    HotCfg{Enable: true, Title: "热门推荐", Count: 18, Recommend: 1},
-			Types:  TypesCfg{Enable: true, Count: 12, Sort: "time"},
+			Slide: SlideCfg{Enable: true, Recommend: 9, MaxNum: 9, Sort: "recommend", Order: "desc"},
+			Hot:   HotCfg{Enable: true, Title: "热门推荐", Count: 18, Recommend: 1},
+			Types: TypesCfg{Enable: true, Count: 12, Sort: "time"},
 		},
 	}
 }
@@ -139,7 +139,6 @@ type Manager struct {
 	root         string // 主题根目录(默认 templates/)
 	selectedFile string // 状态文件(记录后台选择的主题名)
 	configDir    string // 显式配置的主题目录(env/config.yaml), 优先级最高
-	webFS        fs.FS  // 内置主题(embed, 兜底与释放源)
 
 	mu      sync.RWMutex
 	current string // 当前主题名
@@ -147,47 +146,29 @@ type Manager struct {
 	fs      *SwapFS
 
 	cfgMu    sync.RWMutex
-	cfgDir   string  // 当前主题目录(配置读写目标, 空=内置兜底模式)
+	cfgDir   string  // 当前主题目录(配置读写目标)
 	cfgCache *Config // 配置内存缓存(nil=未加载)
 }
 
 // New 创建主题管理器:
-//   - 首次运行时将内置默认主题释放到 root/mxone(已存在则不覆盖, 保护用户修改)
+//   - 扫描 templates/ 确定当前主题(程序不再内置/释放前台主题)
 //   - 按优先级确定当前主题并初始化渲染引擎
-func New(root, configDir string, webFS fs.FS) (*Manager, error) {
+//   - templates/ 下无有效主题时返回错误, 提示主题解压路径
+func New(root, configDir string) (*Manager, error) {
 	m := &Manager{
 		root:         root,
 		selectedFile: filepath.Join(root, "selected"),
 		configDir:    configDir,
-		webFS:        webFS,
-		fs:           NewSwapFS(webFS),
+		fs:           NewSwapFS(os.DirFS(root)),
 	}
 
-	// 1. 释放内置默认主题(首次安装)
-	if err := m.extractBuiltin(); err != nil {
-		slog.Warn("释放内置默认主题失败", "err", err)
-	}
-
-	// 2. 确定当前主题
+	// 1. 确定当前主题
 	name, dir, err := m.resolveCurrent()
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. 初始化渲染引擎
-	if dir == "" {
-		// 内置兜底(embed 模式)
-		engine, err := render.New(webFS, "builtin")
-		if err != nil {
-			return nil, fmt.Errorf("内置模板初始化失败: %w", err)
-		}
-		// 内置模式无磁盘配置, 注入默认配置保证模板 ThemeCfg 永不为 nil
-		engine.SetThemeCfgFn(func() interface{} { return m.GetConfig() })
-		m.engine = engine
-		m.current = "builtin"
-		slog.Info("未找到外部主题, 使用编译内置模板")
-		return m, nil
-	}
+	// 2. 初始化渲染引擎
 	if err := m.activate(name, dir); err != nil {
 		return nil, err
 	}
@@ -275,12 +256,113 @@ func (m *Manager) Switch(name string) error {
 	return nil
 }
 
+// InstallTheme 上传主题 zip 包并解压到 templates/ 目录。
+// zip 内可以有一层嵌套目录(如 mytheme/vod/...), 也可以直接是 vod/... 结构。
+// 返回安装后的主题名。
+func (m *Manager) InstallTheme(reader io.ReaderAt, size int64) (string, error) {
+	zr, err := zip.NewReader(reader, size)
+	if err != nil {
+		return "", fmt.Errorf("无效的 zip 文件: %w", err)
+	}
+
+	// 检测主题根目录: zip 内必须有一层主题目录(如 mytheme/vod/layout.html)
+	themeRoot := detectZipThemeRoot(zr)
+	if themeRoot == "" {
+		return "", fmt.Errorf("zip 中未找到 <主题名>/vod/layout.html, 请将主题文件放在单独的目录后再压缩")
+	}
+	themeName := themeRoot
+	// 安全检查
+	if strings.ContainsAny(themeName, `/\`) || themeName == ".." {
+		return "", fmt.Errorf("非法主题名: %s", themeName)
+	}
+
+	destDir := filepath.Join(m.root, themeName)
+
+	// 如果目标已存在, 先备份再覆盖(备份目录以 . 开头, 不会出现在主题列表中)
+	if _, err := os.Stat(destDir); err == nil {
+		backup := filepath.Join(m.root, "."+themeName+".bak")
+		_ = os.RemoveAll(backup)
+		if err := os.Rename(destDir, backup); err != nil {
+			return "", fmt.Errorf("备份旧主题失败: %w", err)
+		}
+		slog.Info("旧主题已备份", "dir", backup)
+	}
+
+	// 解压
+	count := 0
+	prefix := themeRoot + "/"
+	for _, f := range zr.File {
+		// 路径安全检查: 禁止目录穿越
+		if strings.Contains(f.Name, "..") {
+			continue
+		}
+		// 只解压主题根目录下的文件
+		if !strings.HasPrefix(f.Name, prefix) {
+			continue
+		}
+		// 计算相对路径(保留 css/js/theme.yaml/vod 等子目录结构)
+		rel := strings.TrimPrefix(f.Name, prefix)
+		if rel == "" {
+			continue
+		}
+		target := filepath.Join(destDir, rel)
+		if f.FileInfo().IsDir() {
+			_ = os.MkdirAll(target, 0755)
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return "", fmt.Errorf("创建目录失败: %w", err)
+		}
+		if err := extractZipFile(f, target); err != nil {
+			return "", fmt.Errorf("解压 %s 失败: %w", rel, err)
+		}
+		count++
+	}
+
+	if count == 0 {
+		return "", fmt.Errorf("zip 中没有有效文件")
+	}
+	slog.Info("主题安装完成", "name", themeName, "files", count, "dir", destDir)
+	return themeName, nil
+}
+
+// detectZipThemeRoot 检测 zip 文件中包含 vod/layout.html 的根路径前缀。
+// 返回形如 "mytheme/vod" 或 "vod" 的路径。
+func detectZipThemeRoot(zr *zip.Reader) string {
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		// 匹配 <主题名>/vod/layout.html, 返回主题目录名
+		if strings.HasSuffix(f.Name, "/vod/layout.html") {
+			return strings.TrimSuffix(f.Name, "/vod/layout.html")
+		}
+	}
+	return ""
+}
+
+// extractZipFile 解压单个 zip 文件到目标路径
+func extractZipFile(f *zip.File, target string) error {
+	rc, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	w, err := os.Create(target)
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	_, err = io.Copy(w, rc)
+	return err
+}
+
 // activate 激活主题: 切换渲染引擎与静态资源
 func (m *Manager) activate(name, dir string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.engine == nil || m.current == "builtin" {
+	if m.engine == nil {
 		engine, err := render.NewDisk(dir)
 		if err != nil {
 			return fmt.Errorf("加载主题 %s 失败: %w", name, err)
@@ -293,6 +375,9 @@ func (m *Manager) activate(name, dir string) error {
 	m.engine.SetThemeCfgFn(func() interface{} { return m.GetConfig() })
 	m.fs.Set(os.DirFS(dir))
 	m.current = name
+
+	// 清理历史版本遗留在主题目录的后台资源副本(后台资源只从程序内置加载)
+	removeLegacyAdminAssets(dir)
 
 	// 主题目录变更, 配置缓存与读写目标随之更新
 	m.cfgMu.Lock()
@@ -388,7 +473,7 @@ func (c *Config) Validate() error {
 	}
 	// 数量范围 0-100(0=使用默认值)
 	for name, n := range map[string]int{
-		"幻灯数量": c.Home.Slide.MaxNum, "最新数量": c.Home.Latest.Count,
+		"幻灯数量": c.Home.Slide.MaxNum,
 		"热门数量": c.Home.Hot.Count, "分类数量": c.Home.Types.Count,
 		"幻灯推荐度": c.Home.Slide.Recommend, "热门推荐度": c.Home.Hot.Recommend,
 	} {
@@ -399,7 +484,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// resolveCurrent 按优先级确定当前主题: configDir > selected 状态文件 > templates/mxone > 内置兜底
+// resolveCurrent 按优先级确定当前主题: configDir > selected 状态文件 > templates/mxone > 任意有效主题
 func (m *Manager) resolveCurrent() (name, dir string, err error) {
 	// 1. 显式配置(env/config.yaml)
 	if m.configDir != "" {
@@ -423,68 +508,21 @@ func (m *Manager) resolveCurrent() (name, dir string, err error) {
 	if st, e := os.Stat(filepath.Join(d, "vod", "layout.html")); e == nil && !st.IsDir() {
 		return "mxone", d, nil
 	}
-	// 4. 内置兜底
-	return "builtin", "", nil
-}
-
-// extractBuiltin 首次安装时将内置默认主题释放到 root/mxone(已存在则跳过, 不覆盖用户修改)
-func (m *Manager) extractBuiltin() error {
-	dest := filepath.Join(m.root, "mxone")
-	if st, err := os.Stat(filepath.Join(dest, "vod", "layout.html")); err == nil && !st.IsDir() {
-		return nil // 已存在, 跳过
-	}
-	if m.webFS == nil {
-		return fmt.Errorf("内置主题不可用")
-	}
-	// 注意: vendor(第三方库 swiper/vue/hls/element-plus)不释放到主题目录。
-	// 它随程序版本发布, 由编译内置 webFS 统一提供; 静态资源路由在主题目录缺失时
-	// 自动回退内置, 因此无需在每个主题下维护一份相同副本(避免升级时双份不一致)。
-	for _, sub := range []string{"vod", "css", "js", "images"} {
-		// 内置中不存在的目录(如 images)直接跳过
-		if st, e := fs.Stat(m.webFS, sub); e != nil || !st.IsDir() {
-			continue
-		}
-		if err := extractDir(m.webFS, sub, filepath.Join(dest, sub)); err != nil {
-			return fmt.Errorf("释放 %s 失败: %w", sub, err)
+	// 4. 任意有效主题(按目录名排序取第一个)
+	entries, e := os.ReadDir(m.root)
+	if e == nil {
+		for _, ent := range entries {
+			if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") {
+				continue
+			}
+			td := filepath.Join(m.root, ent.Name())
+			if st, e2 := os.Stat(filepath.Join(td, "vod", "layout.html")); e2 == nil && !st.IsDir() {
+				return ent.Name(), td, nil
+			}
 		}
 	}
-	// 写默认主题元信息
-	meta := "# 主题元信息(可选, 供模板分发与识别使用)\nname: mxone\ntitle: MXONE 主题(默认)\nauthor: iycms-go\nversion: 1.0.0\ndescription: 基于 mxone pro 移植的默认前台主题, 深色/浅色双模式\n"
-	if err := os.WriteFile(filepath.Join(dest, "theme.yaml"), []byte(meta), 0644); err != nil {
-		return err
-	}
-	slog.Info("已释放内置默认主题", "dir", dest)
-	return nil
-}
-
-// SyncBuiltin 将内置主题快照(embed web/)覆盖同步到当前主题目录(vod/css/js/vendor/images)。
-// 用于升级程序后刷新服务器上的模板文件; 保留 theme.yaml 与 theme-config.yaml。
-// 磁盘模式下渲染引擎按指纹热重载, 静态资源由 SwapFS 直接读磁盘, 同步后立即生效。
-func (m *Manager) SyncBuiltin() error {
-	m.cfgMu.RLock()
-	dir := m.cfgDir
-	m.cfgMu.RUnlock()
-	if dir == "" {
-		return fmt.Errorf("当前为内置兜底主题, 无磁盘目录可同步")
-	}
-	if m.webFS == nil {
-		return fmt.Errorf("内置主题不可用")
-	}
-	// vendor 不同步到主题目录(理由同 extractBuiltin): 统一由内置提供, 避免双份维护与升级不一致。
-	for _, sub := range []string{"vod", "css", "js", "images"} {
-		if st, e := fs.Stat(m.webFS, sub); e != nil || !st.IsDir() {
-			continue // 内置中不存在的目录(如 images)直接跳过
-		}
-		if err := extractDir(m.webFS, sub, filepath.Join(dir, sub)); err != nil {
-			return fmt.Errorf("同步 %s 失败: %w", sub, err)
-		}
-	}
-	// 清理历史版本遗留在模板目录的后台资源副本(新版后台只从程序内置加载)
-	removeLegacyAdminAssets(dir)
-	// 清理旧版本同步遗留的 vendor 副本, 强制回退到内置 vendor(与 extractBuiltin 保持一致)
-	_ = os.RemoveAll(filepath.Join(dir, "vendor"))
-	slog.Info("已同步内置模板到当前主题", "dir", dir)
-	return nil
+	// 5. 无可用主题: 程序不再内置主题, 明确提示解压路径
+	return "", "", fmt.Errorf("未找到可用主题, 请将主题文件解压到 %s/<主题名>/ (需包含 vod/layout.html)", m.root)
 }
 
 // removeLegacyAdminAssets 删除模板目录中残留的后台专属资源副本, 避免升级后占用磁盘与误用
@@ -497,40 +535,4 @@ func removeLegacyAdminAssets(dir string) {
 			}
 		}
 	}
-}
-
-// extractDir 将 srcFS 下的目录递归释放到磁盘目录。
-// 后台专属资源(css/admin.css 与 js/admin-*.js)不释放到主题目录: 它们随程序版本发布,
-// 若在模板目录留下副本, 升级后会被静态资源路由优先命中, 导致后台界面停留在旧版。
-func extractDir(srcFS fs.FS, sub, dest string) error {
-	return fs.WalkDir(srcFS, sub, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && isAdminThemeAsset(path) {
-			return nil // 跳过后台专属资源
-		}
-		rel, err := filepath.Rel(sub, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dest, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0755)
-		}
-		data, err := fs.ReadFile(srcFS, path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0644)
-	})
-}
-
-// isAdminThemeAsset 判断内置资源是否为后台专属文件(统一使用 / 分隔的 FS 路径)
-func isAdminThemeAsset(path string) bool {
-	if path == "css/admin.css" {
-		return true
-	}
-	base := path[strings.LastIndex(path, "/")+1:]
-	return strings.HasPrefix(path, "js/") && strings.HasPrefix(base, "admin-")
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,7 +63,7 @@ func resolveBuildTag(webFS fs.FS) {
 }
 
 // Setup 注册全部路由
-// webFS: 编译内置前端(后台 SPA + 内置主题兜底); themeMgr: 主题管理器(前台模板与静态资源, 支持运行时切换)。
+// webFS: 编译内置前端(后台 SPA + 公共第三方库); themeMgr: 主题管理器(前台模板与静态资源, 主题文件从磁盘读取并支持运行时切换)。
 func Setup(r *gin.Engine, webFS FrontWebFS, themeMgr *theme.Manager, db *gorm.DB, collectM *collector.Manager, corsOrigins string) {
 	r.Use(middleware.CORS(corsOrigins))
 
@@ -161,7 +162,7 @@ func Setup(r *gin.Engine, webFS FrontWebFS, themeMgr *theme.Manager, db *gorm.DB
 				auth.POST("/theme/switch", themeH.Switch)
 				auth.GET("/theme/config", themeH.GetConfig)
 				auth.POST("/theme/config", themeH.SaveConfig)
-				auth.POST("/theme/sync", themeH.Sync)
+				auth.POST("/theme/upload", themeH.Upload)
 
 				// 演员管理
 				auth.GET("/actors", adminH.ListActors)
@@ -203,6 +204,10 @@ func Setup(r *gin.Engine, webFS FrontWebFS, themeMgr *theme.Manager, db *gorm.DB
 		r.GET("/search.html", frontH.SearchHTML)
 		r.GET("/actor/:id.html", frontH.ActorHTML)
 	}
+
+	// 运行时上传目录(采集图片等): 从工作目录 uploads 提供静态访问
+	_ = os.MkdirAll("uploads", 0o755)
+	r.Static("/uploads", "uploads")
 
 	// 后台单页入口: 注入 BuildTag 使 admin.html 引用的静态资源携带编译指纹(防浏览器缓存旧版 JS/CSS)
 	if webFS != nil {

@@ -48,35 +48,11 @@
 </div>
 {{end}}
 
-<!-- Latest Updates -->
-{{if and .Latest $.ThemeCfg.Home.Latest.Enable}}
-<div class="module">
-  <div class="module-heading">
-    <h2 class="module-title"><span>{{if $.ThemeCfg.Home.Latest.Title}}{{$.ThemeCfg.Home.Latest.Title}}{{else}}最新更新{{end}}</span></h2>
-    <a class="module-heading-more" href="/list/0.html">更多<i class="iconfont icon-arrow-right"></i></a>
-  </div>
-  <div class="module-main tab-list active">
-    <div class="module-items module-poster-items-base">
-      {{range .Latest}}
-      <a class="module-poster-item module-item" href="/vod/{{.VodID}}.html" title="{{.VodName}}">
-        <div class="module-item-cover">
-          <div class="module-item-note">{{if .VodRemarks}}{{.VodRemarks}}{{else if .VodSerial}}第{{.VodSerial}}集{{else}}已完结{{end}}</div>
-          <div class="module-item-pic"><img src="{{picUrl .VodPic}}" loading="lazy" alt="{{.VodName}}"></div>
-        </div>
-        <div class="module-poster-item-info">
-          <div class="module-poster-item-title">{{.VodName}}</div>
-        </div>
-      </a>
-      {{end}}
-    </div>
-  </div>
-</div>
-{{end}}
-
 <!-- Hot Rankings (热门推荐, 配置可控) -->
 {{if and .Hot $.ThemeCfg.Home.Hot.Enable}}
 <div class="module">
   <div class="module-heading">
+    <i class="icon-hot" style="color:#FF0000"></i>
     <h2 class="module-title"><span>{{if $.ThemeCfg.Home.Hot.Title}}{{$.ThemeCfg.Home.Hot.Title}}{{else}}热门推荐{{end}}</span></h2>
     <a class="module-heading-more" href="/list/0.html?sort=hits">更多<i class="iconfont icon-arrow-right"></i></a>
   </div>
@@ -105,17 +81,20 @@
 <div class="module">
   <div class="module-heading">
     <h2 class="module-title"><span>{{.TypeName}}{{if .TypeEn}} <span class="module-title-en">{{.TypeEn}}</span>{{end}}</span></h2>
+    {{if .Children}}
+    <div class="module-sub-types">
+      {{range .Children}}
+      <a href="/list/{{.TypeID}}.html" class="sub-type-link">{{.TypeName}}</a>
+      {{end}}
+    </div>
+    {{end}}
     <a class="module-heading-more" href="/list/{{.TypeID}}.html">更多<i class="iconfont icon-arrow-right"></i></a>
   </div>
   <div class="module-main tab-list active">
     <div class="module-items module-poster-items-base">
       {{range $i, $v := .Vods}}
-      <a class="module-poster-item module-item{{if eq $i 0}} top top1{{else if eq $i 1}} top top2{{else if eq $i 2}} top top3{{end}}"
-         href="/vod/{{$v.VodID}}.html" title="{{$v.VodName}}">
+      <a class="module-poster-item module-item" href="/vod/{{$v.VodID}}.html" title="{{$v.VodName}}">
         <div class="module-item-cover">
-          {{if lt $i 3}}
-          <div class="module-item-top{{if eq $i 0}} top top1{{else if eq $i 1}} top top2{{else if eq $i 2}} top top3{{end}}">{{add $i 1}}</div>
-          {{end}}
           <div class="module-item-note">{{if $v.VodRemarks}}{{$v.VodRemarks}}{{else if $v.VodSerial}}第{{$v.VodSerial}}集{{else}}已完结{{end}}</div>
           <div class="module-item-pic"><img src="{{picUrl $v.VodPic}}" loading="lazy" alt="{{$v.VodName}}"></div>
         </div>

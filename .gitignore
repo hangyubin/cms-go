@@ -11,11 +11,20 @@ config.yaml
 # 日志
 logs/
 
+# 运行时上传文件(采集图片等)
+uploads/
+
 # 运行时状态(当前选中的主题标记)
 templates/selected
 
 # 敏感/临时文件
 _tok.txt
+
+# 本地主题打包与原始参考文件(不入库)
+mxone-theme.zip
+mxone pro开源版无加密.zip
+templates/mxone pro开源版无加密/
+*.ours.bak
 
 # 临时目录
 tmp_dbcheck/
