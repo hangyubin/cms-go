@@ -20,13 +20,6 @@
           <span>该视频的播放线路未配置播放器，请在后台「播放器管理」中添加与线路标识(flag)一致的播放器并启用。</span>
         </div>
         {{end}}
-        {{if .CurrentEp}}
-        <div class="play-nav mxpro-play-nav">
-          <a class="ep-btn btn-large{{if le .Nid 0}} disabled{{end}}" href="{{if gt .Nid 0}}/play/{{.Vod.VodID}}.html?from={{.From}}&nid={{sub .Nid 1}}{{else}}javascript:void(0){{end}}"><i class="iconfont icon-arrow-left" style="font-size:12px"></i> 上一集</a>
-          <div class="ep-now">正在播放：<strong>{{.CurrentEp.Name}}</strong> <span class="slash">/</span> 共 {{len .CurrentGroup.URLs}} 集</div>
-          <a class="ep-btn btn-large{{if ge .Nid (sub (len .CurrentGroup.URLs) 1)}} disabled{{end}}" href="{{if lt .Nid (sub (len .CurrentGroup.URLs) 1)}}/play/{{.Vod.VodID}}.html?from={{.From}}&nid={{add .Nid 1}}{{else}}javascript:void(0){{end}}">下一集 <i class="iconfont icon-arrow-right" style="font-size:12px"></i></a>
-        </div>
-        {{end}}
       </div>
       <div class="module-player-side">
         <div class="module-player-info">
@@ -51,9 +44,9 @@
                 <div class="module-tab-items-box">
                   {{range $gi, $g := .Groups}}
                   {{if eq $gi $from}}
-                  <div class="module-tab-item tab-item active"><span>{{or $g.Name $g.From}}</span></div>
+                  <div class="module-tab-item tab-item active"><span>{{or $g.Name $g.From}}</span><small>{{len $g.URLs}}</small></div>
                   {{else}}
-                  <a class="module-tab-item tab-item" href="/play/{{$vid}}.html?from={{$gi}}"><span>{{or $g.Name $g.From}}</span></a>
+                  <a class="module-tab-item tab-item" href="/play/{{$vid}}.html?from={{$gi}}"><span>{{or $g.Name $g.From}}</span><small>{{len $g.URLs}}</small></a>
                   {{end}}
                   {{end}}
                 </div>
@@ -189,14 +182,41 @@
   function onPlayError(){
     if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
   }
-  // 自动连播: 播放结束跳转下一集
+  // 下一集: 控制栏按钮手动跳转; 自动连播仅在后台开启时触发
   var nextRedirected = false;
+  function goNext(){
+    if(!epData.nextUrl) return;
+    window.location.href = '/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);
+  }
   function autoNext(){
     if(nextRedirected) return;
-    if(epData.autoNext && epData.nextUrl){
-      nextRedirected = true;
-      window.location.href = '/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);
-    }
+    if(epData.autoNext && epData.nextUrl){ nextRedirected = true; goNext(); }
+  }
+  // 控制栏"下一集"按钮(圆润 skip-next 图标: 圆角三角+圆头竖线), 紧跟播放按钮右侧; 无下一集时不渲染
+  var NEXT_SVG = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M7 6.2v11.6l7.2-5.8z" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><rect x="15.6" y="6" width="2.6" height="12" rx="1.3"/></svg>';
+  function addDpNext(){
+    if(!epData.nextUrl) return;
+    var playBtn = document.querySelector('#player .dplayer-play-icon');
+    if(!playBtn){ setTimeout(addDpNext, 300); return; }
+    if(document.querySelector('#player .dplayer-next-icon')) return;
+    var btn = document.createElement('span');
+    btn.className = 'dplayer-icon dplayer-next-icon';
+    btn.title = '下一集';
+    btn.innerHTML = NEXT_SVG;
+    btn.addEventListener('click', function(e){ e.stopPropagation(); goNext(); });
+    playBtn.parentNode.insertBefore(btn, playBtn.nextSibling);
+  }
+  function addAliNext(){
+    if(!epData.nextUrl) return;
+    var playBtn = document.querySelector('#player .prism-play-btn');
+    if(!playBtn){ setTimeout(addAliNext, 300); return; }
+    if(document.querySelector('#player .prism-next-btn')) return;
+    var btn = document.createElement('div');
+    btn.className = 'prism-next-btn';
+    btn.title = '下一集';
+    btn.innerHTML = NEXT_SVG;
+    btn.addEventListener('click', function(e){ e.stopPropagation(); goNext(); });
+    playBtn.parentNode.insertBefore(btn, playBtn.nextSibling);
   }
   // 兜底监听原生 video: 自动连播 + 秒级记忆播放共用同一个媒体元素。
   function bindNativeEnded(){
@@ -339,6 +359,7 @@
     }catch(e){ onPlayError(); return; }
     // 确保 DPlayer 容器填满 16:9 包裹层
     try{ var d=el.querySelector('.dplayer'); if(d){ d.style.width='100%'; d.style.height='100%'; } }catch(e){}
+    addDpNext();
     dp.on('error', onPlayError);
     dp.on('ended', autoNext);
     bindNativeEnded();
@@ -364,6 +385,7 @@
       ali.on('ended', autoNext);
       ali.on('error', onPlayError);
       bindNativeEnded();
+      addAliNext();
       ensureAliAutoplay();
     }catch(e){ onPlayError(); }
   }

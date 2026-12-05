@@ -164,14 +164,14 @@ html[data-theme="black"] {
 /* 娣辫壊妯″紡閫傞厤锛氭挱鏀鹃〉涓婁笅闆嗘寜閽拰閫夐泦鍒楄〃 */
 html[data-theme="black"] .mxpro .play-nav,
 body.black .mxpro .play-nav {
-  background: #1a1a1a !important;
-  border-top-color: #333 !important;
+  background: #16161a !important;
+  border-top-color: #25252b !important;
 }
 html[data-theme="black"] .mxpro .play-nav .ep-btn,
 body.black .mxpro .play-nav .ep-btn {
-  background: #2a2a2a !important;
-  border-color: #444 !important;
-  color: #e0e0e0 !important;
+  background: #1a1c1f !important;
+  border-color: #25252b !important;
+  color: #e1e3e5 !important;
 }
 html[data-theme="black"] .mxpro .play-nav .ep-btn:disabled,
 body.black .mxpro .play-nav .ep-btn:disabled {
@@ -181,31 +181,33 @@ body.black .mxpro .play-nav .ep-btn:disabled {
 /* 娣辫壊妯″紡锛氳鎯呴〉閫夐泦鎸夐挳 */
 html[data-theme="black"] .mxpro .module-play-list-link,
 body.black .mxpro .module-play-list-link {
-  background: #2a2a2a !important;
-  color: #e0e0e0 !important;
+  background: #1a1c1f !important;
+  color: #e1e3e5 !important;
 }
 html[data-theme="black"] .mxpro .module-play-list-link:hover,
 body.black .mxpro .module-play-list-link:hover {
-  background: #3d3d44 !important;
-  color: #ff711f !important;
+  background: #25252b !important;
+  color: #ff3d5e !important;
 }
 html[data-theme="black"] .mxpro .module-play-list-link.active,
 body.black .mxpro .module-play-list-link.active {
-  background: #ff711f !important;
-  color: #fff !important;
+  background: #25252b !important;
+  color: #ff2a14 !important;
   font-weight: 700;
 }
-/* 深色模式: 播放中动画条改为白色(橙色底上红色不可见) */
+/* 深色模式: 选集按钮描边沿用原版 #25252b(默认亮色描边在深色下太突兀) */
+html[data-theme="black"] .mxpro .module-play-list-link::after,
+body.black .mxpro .module-play-list-link::after { border-color: #25252b; }
+html[data-theme="black"] .mxpro .module-play-list-link:hover::after,
+html[data-theme="black"] .mxpro .module-play-list-link.active::after,
+body.black .mxpro .module-play-list-link:hover::after,
+body.black .mxpro .module-play-list-link.active::after { border-color: transparent; }
+/* 深色模式: 播放中动画条与原版一致(红色) */
 html[data-theme="black"] .mxpro .module-play-list-link .playon i,
 body.black .mxpro .module-play-list-link .playon i {
-  background-color: #fff !important;
+  background-color: #ff2a14 !important;
 }
-/* 深色模式: 播放源 tab 下拉选中统一橙色 */
-html[data-theme="black"] .mxpro .module-tab .module-tab-item.active,
-body.black .mxpro .module-tab .module-tab-item.active {
-  background: #ff711f !important;
-  color: #fff !important;
-}
+/* 深色模式: 播放源 tab 选中态沿用原版 black.css, 不再强制橙色 */
 .mxpro .ep-pager .pg-jump input { width: 60px; padding: 2px 6px; margin: 0 4px; border: 1px solid #d7dce4; border-radius: 4px; }
 .mxpro .ep-pager .pg-jump .go { border: none; background: #e50914; color: #fff; padding: 2px 8px; border-radius: 4px; cursor: pointer; }
 /* 观看记录按钮: 图标与文字间距(≤899px 时 vendor 隐藏文字, 无需间距) */
@@ -340,8 +342,7 @@ body.black .mxpro .module-tab .module-tab-item.active {
   padding: 6px 4px;
 }
 .mxpro .player-list .module-play-list::-webkit-scrollbar { width: 0; height: 0; display: none; }
-/* 移除选集/播放源选中项的边框与阴影(深色背景下尤其突兀, 选中态靠背景色+文字色区分) */
-.mxpro .player-heading .module-tab-item.active { border: none; box-shadow: none; }
+/* 播放源选中项沿用原版样式(含细边框), 仅去除多余阴影 */
 .mxpro .module-tab-item.active { box-shadow: none; }
 /* 鎾斁涓剦鍔ㄥ姩鐢?*/
 .mxpro .module-play-list-link .playon {
@@ -679,13 +680,13 @@ body.black .mxpro.player .player-ep-count { color: #8a8f99; }
 /* 深色模式: 工具栏与弹层 */
 html[data-theme="black"] .mxpro .play-tool,
 body.black .mxpro .play-tool {
-  background: #1a1a1a !important;
-  border-top-color: #333 !important;
+  background: #16161a !important;
+  border-top-color: #25252b !important;
 }
 html[data-theme="black"] .mxpro .play-tool-item,
-body.black .mxpro .play-tool-item { color: #bbb !important; }
+body.black .mxpro .play-tool-item { color: #e1e3e5 !important; }
 html[data-theme="black"] .mxpro .play-tool-item:hover,
-body.black .mxpro .play-tool-item:hover { color: #ff711f !important; }
+body.black .mxpro .play-tool-item:hover { color: #ff3d5e !important; }
 html[data-theme="black"] .modal-box,
 body.black .modal-box { background: #1a1a1a !important; }
 html[data-theme="black"] .modal-head,
@@ -720,7 +721,7 @@ html[data-theme="black"] body {
 /* 顶栏与搜索 */
 .mxpro .header {
   background: var(--mx-header-bg);
-  border-bottom: 1px solid var(--mx-border);
+  border-bottom: none;
   -webkit-backdrop-filter: saturate(160%) blur(18px);
   backdrop-filter: saturate(160%) blur(18px);
 }
@@ -863,7 +864,7 @@ html[data-theme="black"] body {
 html[data-theme="black"] .mxpro .module-card-item-footer a,
 html[data-theme="black"] .mxpro .module-class-item .module-item-box a.active { color: #fff; }
 html[data-theme="black"] .mxpro .module-class-item .module-item-box a.active { background: var(--gradient-primary); }
-html[data-theme="black"] .mxpro .module-play-list-content .module-play-list-link.active { background: var(--gradient-primary); color: #fff; }
+/* 深色选集选中态已在上方按原版定义为 #25252b 底 + #ff2a14 红字, 不再使用渐变 */
 html[data-theme="black"] .mxpro .searchbar-main.open,
 html[data-theme="black"] .mxpro .searchbar-main.open .searchbar { background: var(--mx-surface); }
 html[data-theme="black"] .mxpro .page-current { background: var(--gradient-primary) !important; }
@@ -895,6 +896,52 @@ html[data-theme="black"] .mxpro .page-current { background: var(--gradient-prima
   .mxpro .section-title { font-size: 21px; }
   .mxpro .foot-copyright { text-align: center; }
 }
+/* ====== 26. 播放页对照原版 mxone pro 细节 ====== */
+/* 线路标签与"选集播放"标题拉开间距 */
+.mxpro.player .player-heading .module-tab { margin-left: 18px; }
+/* 线路标签集数角标: 悬浮在标签外右上方, 当前线路红底白字; 容器预留顶部空间避免角标被裁切 */
+.mxpro.player .player-heading .module-tab-item { position: relative; }
+.mxpro.player .player-heading .module-tab-item small {
+  position: absolute; top: -5px; right: -3px; margin-left: 0; padding: 0 3px;
+  font-size: 12px; line-height: 14px; border-radius: 4px;
+  background: #f0f2f5; color: #909399; font-weight: 400;
+}
+@media (min-width: 1025px) {
+  .mxpro.player .player-heading .module-tab-items { padding-top: 10px; }
+}
+@media (max-width: 1024px) {
+  .mxpro.player .player-heading .module-tab { margin-left: 12px; }
+  .mxpro.player .player-heading .module-tab-item small { top: 4px; right: 6px; }
+}
+.mxpro.player .player-heading .module-tab-item.active small { background: #ff2a14; color: #fff; }
+html[data-theme="black"] .mxpro.player .player-heading .module-tab-item small,
+body.black .mxpro.player .player-heading .module-tab-item small {
+  background: linear-gradient(90deg, #25252b, #32323c); color: #e1e3e5;
+}
+html[data-theme="black"] .mxpro.player .player-heading .module-tab-item.active small,
+body.black .mxpro.player .player-heading .module-tab-item.active small {
+  background: #ff2a14; color: #fff;
+}
+/* 选集按钮文字加粗(原版为粗体白字) */
+.mxpro.player .module-play-list-link { font-weight: 600; }
+/* 集数由线路角标展示, 标题旁不再重复显示"共 N 集" */
+.mxpro.player .player-heading .player-ep-count { display: none; }
+/* 底部工具栏: 各项等宽居中, 项间短竖分隔线(原版样式) */
+.mxpro .play-tool { justify-content: space-between; padding: 16px 8px; }
+.mxpro .play-tool-item { position: relative; flex: 1 1 0; justify-content: center; }
+.mxpro .play-tool-item + .play-tool-item::before {
+  content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 1px; height: 14px; background: #e9ecef;
+}
+html[data-theme="black"] .mxpro .play-tool-item + .play-tool-item::before,
+body.black .mxpro .play-tool-item + .play-tool-item::before { background: #25252b; }
+/* 播放器控制栏"下一集"按钮(DPlayer / AliPlayer) */
+.mxpro .dplayer-next-icon { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.mxpro .dplayer-next-icon svg { width: 26px; height: 26px; }
+/* AliPlayer 控制栏为 float 布局: 下一集按钮必须 float:left 才能落在播放键右侧, margin 与播放键(mt12)对齐 */
+.mxpro .prism-next-btn { float: left; display: block; width: 26px; height: 26px; margin: 11px 0 0 10px; cursor: pointer; }
+.mxpro .prism-next-btn svg { width: 26px; height: 26px; display: block; }
+
 @media (prefers-reduced-motion: reduce) {
   .mxpro *, .mxpro *::before, .mxpro *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
