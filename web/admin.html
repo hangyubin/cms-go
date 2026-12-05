@@ -241,140 +241,234 @@
         <!-- 视频管理 -->
         <template v-if="menu === 'vods'">
           <div class="page-title">视频管理</div>
-          <div class="toolbar">
-            <el-select v-model="vodQuery.type_id" placeholder="全部分类" clearable style="width:140px" @change="vodQuery.page = 1; loadVods()">
-              <el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.status" placeholder="状态" clearable style="width:100px" @change="vodQuery.page = 1; loadVods()">
-              <el-option label="已审核" :value="1"></el-option><el-option label="待审核" :value="2"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.area" placeholder="地区" clearable filterable style="width:110px" @change="vodQuery.page = 1; loadVods()">
-              <el-option v-for="a in filterOptions.areas" :key="a" :label="a" :value="a"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.year" placeholder="年份" clearable filterable style="width:100px" @change="vodQuery.page = 1; loadVods()">
-              <el-option v-for="y in filterOptions.years" :key="y" :label="y" :value="y"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.lang" placeholder="语言" clearable filterable style="width:110px" @change="vodQuery.page = 1; loadVods()">
-              <el-option v-for="l in filterOptions.langs" :key="l" :label="l" :value="l"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.has_play" placeholder="播放源" clearable style="width:110px" @change="vodQuery.page = 1; loadVods()">
-              <el-option label="有播放源" :value="1"></el-option><el-option label="无播放源" :value="2"></el-option>
-            </el-select>
-            <el-select v-model="vodQuery.sort" style="width:110px" @change="vodQuery.page = 1; loadVods()">
-              <el-option label="最新入库" value="new"></el-option><el-option label="最近更新" value="time"></el-option><el-option label="最热" value="hits"></el-option><el-option label="评分" value="score"></el-option>
-            </el-select>
-            <el-input v-model="vodQuery.keyword" placeholder="搜索片名 / 主演" clearable style="width:190px" @keyup.enter="vodQuery.page = 1; loadVods()" @clear="vodQuery.page = 1; loadVods()"></el-input>
-            <el-button type="primary" @click="vodQuery.page = 1; loadVods()">查询</el-button>
-            <el-button @click="resetVodQuery">重置</el-button>
-            <el-select v-model="vodQuery.pagesize" style="width:95px" @change="vodQuery.page = 1; loadVods()">
-              <el-option label="15条/页" :value="15"></el-option><el-option label="30条/页" :value="30"></el-option><el-option label="50条/页" :value="50"></el-option><el-option label="100条/页" :value="100"></el-option>
-            </el-select>
-            <span style="color:#909399;font-size:13px">共 {{ vodTotal }} 条</span>
+          <div class="vod-filter-card">
+            <div class="toolbar vod-filter-main">
+              <el-select v-model="vodQuery.type_id" placeholder="全部分类" clearable style="width:150px" @change="vodQuery.page = 1; loadVods()">
+                <el-option v-for="t in allTypes" :key="t.type_id" :label="(t.type_pid || 0) > 0 ? '　├ ' + t.type_name : t.type_name" :value="t.type_id"></el-option>
+              </el-select>
+              <el-select v-model="vodQuery.status" placeholder="审核状态" clearable style="width:110px" @change="vodQuery.page = 1; loadVods()">
+                <el-option label="已审核" :value="1"></el-option><el-option label="待审核" :value="2"></el-option>
+              </el-select>
+              <el-select v-model="vodQuery.recommend" placeholder="推荐度" clearable style="width:115px" @change="vodQuery.page = 1; loadVods()">
+                <el-option v-for="n in 10" :key="n - 1" :label="n - 1 === 0 ? '未推荐 (0)' : '推荐 ' + (n - 1)" :value="n - 1"></el-option>
+              </el-select>
+              <el-input v-model="vodQuery.keyword" placeholder="片名 / 副标题 / 主演" clearable style="width:230px" @keyup.enter="vodQuery.page = 1; loadVods()" @clear="vodQuery.page = 1; loadVods()"></el-input>
+              <el-button type="primary" @click="vodQuery.page = 1; loadVods()">查询</el-button>
+              <el-button @click="resetVodQuery">重置</el-button>
+              <el-button text type="primary" class="advanced-toggle" @click="vodAdvanced = !vodAdvanced">{{ vodAdvanced ? '收起筛选 ▲' : '高级筛选 ▼' }}</el-button>
+            </div>
+            <el-collapse-transition>
+              <div v-show="vodAdvanced" class="vod-filter-advanced">
+                <el-select v-model="vodQuery.isend" placeholder="完结状态" clearable style="width:110px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option label="已完结" :value="1"></el-option><el-option label="连载中" :value="2"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.area" placeholder="地区" clearable filterable style="width:110px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option v-for="a in filterOptions.areas" :key="a" :label="a" :value="a"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.year" placeholder="年份" clearable filterable style="width:100px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option v-for="y in filterOptions.years" :key="y" :label="y" :value="y"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.lang" placeholder="语言" clearable filterable style="width:110px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option v-for="l in filterOptions.langs" :key="l" :label="l" :value="l"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.player" placeholder="播放器线路" clearable filterable style="width:180px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option label="无播放器" value="no"></el-option>
+                  <el-option v-for="p in vodPlayers" :key="p.player_flag" :label="p.player_name + ' (' + p.player_flag + ')'" :value="p.player_flag"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.has_play" placeholder="播放地址" clearable style="width:115px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option label="有播放地址" :value="1"></el-option><el-option label="无播放地址" :value="2"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.pic" placeholder="海报状态" clearable style="width:120px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option label="无海报" :value="1"></el-option><el-option label="远程海报" :value="2"></el-option><el-option label="本地海报" :value="3"></el-option>
+                </el-select>
+                <el-select v-model="vodQuery.sort" style="width:125px" @change="vodQuery.page = 1; loadVods()">
+                  <el-option label="最新入库" value="new"></el-option><el-option label="最近更新" value="time"></el-option><el-option label="ID 排序" value="id"></el-option>
+                  <el-option label="总人气" value="hits"></el-option><el-option label="日人气" value="hits_day"></el-option><el-option label="周人气" value="hits_week"></el-option><el-option label="月人气" value="hits_month"></el-option><el-option label="评分" value="score"></el-option>
+                </el-select>
+              </div>
+            </el-collapse-transition>
           </div>
-          <div class="toolbar" v-if="vodSelection.length">
-            <el-tag type="info" size="large">已选 {{ vodSelection.length }} 项</el-tag>
-            <el-button type="success" plain @click="batchVodAction('audit')">批量审核</el-button>
-            <el-button type="warning" plain @click="batchVodAction('unaudit')">批量待审</el-button>
-            <el-button type="primary" plain @click="batchMoveDialog = true">移动分类</el-button>
-            <el-button type="danger" plain @click="batchVodAction('delete')">批量删除</el-button>
+          <div class="toolbar vod-action-bar">
+            <el-button type="primary" @click="openVodEdit(null)">新增视频</el-button>
+            <el-button plain @click="openBatchUpdate">按条件批量修改</el-button>
+            <span class="spacer"></span>
+            <el-dropdown trigger="click">
+              <el-button>数据维护 ▾</el-button>
+              <template #dropdown><el-dropdown-menu>
+                <el-dropdown-item @click="clearVodsByType">按分类删除</el-dropdown-item>
+                <el-dropdown-item divided class="danger-item" @click="clearAllVods">清空全部视频</el-dropdown-item>
+              </el-dropdown-menu></template>
+            </el-dropdown>
           </div>
-          <div class="toolbar">
-            <el-button type="danger" plain @click="clearVodsByType">按分类删除</el-button>
-            <el-button type="danger" @click="clearAllVods">清空全部数据</el-button>
-            <el-button type="primary" plain @click="openBatchUpdate">按筛选批量修改</el-button>
-            <el-button type="warning" @click="openVodEdit(null)">新增视频</el-button>
+          <div class="toolbar vod-batch-bar" v-if="vodSelection.length">
+            <el-tag type="info" effect="dark">已选 {{ vodSelection.length }} 项</el-tag>
+            <el-button size="small" type="success" plain @click="batchVodAction('audit')">审核</el-button>
+            <el-button size="small" type="warning" plain @click="batchVodAction('unaudit')">待审</el-button>
+            <el-button size="small" type="danger" plain @click="batchVodAction('recommend')">推荐度</el-button>
+            <el-button size="small" plain @click="batchVodAction('finish')">设为完结</el-button>
+            <el-button size="small" plain @click="batchVodAction('unfinished')">设为连载</el-button>
+            <el-button size="small" type="primary" plain @click="batchMoveDialog = true">移动分类</el-button>
+            <el-button size="small" type="danger" plain @click="batchVodAction('delete')">删除</el-button>
           </div>
-          <el-table :data="vods" class="admin-table" :size="tableDensity" :max-height="tableMaxHeight"
-            border stripe v-loading="vodLoading" empty-text="暂无视频数据" @selection-change="s => vodSelection = s">
-            <el-table-column type="selection" width="45" :selectable="r => true"></el-table-column>
-            <el-table-column prop="vod_id" label="ID" width="84" align="right" class-name="col-num"></el-table-column>
-            <el-table-column label="海报" width="80">
-              <template #default="s">
-                <img :src="s.row.vod_pic || picHolder" class="vod-poster" @click="previewImage(s.row.vod_pic)" />
-              </template>
+          <el-table ref="vodTableRef" :data="vods" class="admin-table vod-admin-table" :size="tableDensity" :max-height="tableMaxHeight"
+            border stripe v-loading="vodLoading" empty-text="暂无视频数据" row-key="vod_id" @selection-change="s => vodSelection = s">
+            <el-table-column type="selection" width="52" fixed="left"></el-table-column>
+            <el-table-column prop="vod_id" label="ID" width="90" align="right" class-name="col-num"></el-table-column>
+            <el-table-column label="海报" width="90" align="center">
+              <template #default="s"><img :src="s.row.vod_pic || picHolder" class="vod-poster" @click="previewImage(s.row.vod_pic)" /></template>
             </el-table-column>
-            <el-table-column prop="vod_name" label="名称" width="200" show-overflow-tooltip></el-table-column>
-            <el-table-column label="分类" min-width="100">
-              <template #default="s">{{ typeMap[s.row.type_id] || ('#' + s.row.type_id) }}</template>
-            </el-table-column>
-            <el-table-column label="推荐" width="70" align="right" class-name="col-num">
+            <el-table-column label="影片" min-width="240" class-name="vod-name-column">
               <template #default="s">
-                <el-tag v-if="s.row.vod_recommend >= 9" size="small" type="danger" effect="dark">🔥 {{ s.row.vod_recommend }}</el-tag>
-                <el-tag v-else-if="s.row.vod_recommend >= 5" size="small" type="warning">⭐ {{ s.row.vod_recommend }}</el-tag>
-                <span v-else class="text-muted" style="font-size:12px">{{ s.row.vod_recommend || '-' }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="vod_year" label="年份" width="80" align="right" class-name="col-num"></el-table-column>
-            <el-table-column prop="vod_area" label="地区" min-width="90"></el-table-column>
-            <el-table-column prop="vod_remarks" label="备注" min-width="110" show-overflow-tooltip></el-table-column>
-            <el-table-column label="状态" width="80" align="center" class-name="col-center">
-              <template #default="s">
-                <el-tag :type="s.row.vod_status === 1 ? 'success' : 'warning'" size="small" style="cursor:pointer" @click="toggleVodStatus(s.row)">{{ s.row.vod_status === 1 ? '已审核' : '待审核' }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="vod_score" label="评分" width="70" align="right" class-name="col-num"></el-table-column>
-            <el-table-column prop="vod_hits" label="人气" width="90" align="right" class-name="col-num"></el-table-column>
-            <el-table-column label="操作" width="110" fixed="right">
-              <template #default="s">
-                <div class="op-actions">
-                  <el-button size="small" text type="primary" @click="openVodEdit(s.row)">编辑</el-button>
-                  <el-button size="small" text type="danger" @click="deleteVod(s.row)">删除</el-button>
+                <div class="vod-title-line">
+                  <a class="vod-name-link" :title="s.row.vod_name" @click="previewVod(s.row)">{{ s.row.vod_name }}</a>
+                  <el-tag :type="s.row.vod_status === 1 ? 'success' : 'warning'" size="small" class="vod-status-tag" @click="toggleVodStatus(s.row)">{{ s.row.vod_status === 1 ? '已审' : '待审' }}</el-tag>
+                  <el-tag v-if="s.row.vod_isend === 1" size="small" type="info">完结</el-tag>
+                </div>
+                <div class="vod-sub-line">
+                  <span v-if="s.row.vod_sub" :title="s.row.vod_sub">{{ s.row.vod_sub }}</span>
+                  <el-tag v-if="s.row.vod_remarks" size="small" type="warning" effect="plain">{{ s.row.vod_remarks }}</el-tag>
+                  <span v-if="!s.row.vod_sub && !s.row.vod_remarks">{{ s.row.vod_en || '-' }}</span>
                 </div>
               </template>
             </el-table-column>
+            <el-table-column label="分类" width="110" show-overflow-tooltip><template #default="s">{{ typeMap[s.row.type_id] || '未分类' }}</template></el-table-column>
+            <el-table-column label="播放器" width="160">
+              <template #default="s">
+                <div class="vod-line-list" v-if="vodPlaySummary(s.row).length">
+                  <el-tooltip v-for="g in vodPlaySummary(s.row)" :key="g.from" :content="'视频源 flag：' + g.from + '；播放器：' + g.name + '；' + (g.status === 1 ? '已启用' : '未关联或已停用')" placement="top">
+                    <el-tag size="small" :type="g.status === 1 ? 'primary' : 'danger'" effect="plain">{{ g.from }}</el-tag>
+                  </el-tooltip>
+                </div>
+                <span v-else class="text-muted">无播放器</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="vod_area" label="地区" width="90" show-overflow-tooltip><template #default="s">{{ s.row.vod_area || '-' }}</template></el-table-column>
+            <el-table-column prop="vod_year" label="年份" width="75" align="center"><template #default="s">{{ s.row.vod_year || '-' }}</template></el-table-column>
+            <el-table-column label="推荐" width="76" align="center">
+              <template #default="s">
+                <el-dropdown trigger="click" @command="value => updateVodRecommend(s.row, value)">
+                  <el-tag size="small" :type="s.row.vod_recommend >= 9 ? 'danger' : (s.row.vod_recommend ? 'warning' : 'info')" effect="plain" class="vod-recommend-trigger">{{ s.row.vod_recommend || 0 }} ▾</el-tag>
+                  <template #dropdown><el-dropdown-menu>
+                    <el-dropdown-item v-for="n in 10" :key="n - 1" :command="n - 1" :class="{ 'is-active-recommend': s.row.vod_recommend === n - 1 }">{{ n - 1 === 0 ? '0 · 取消推荐' : (n - 1 === 9 ? '9 · 轮播推荐' : '推荐 ' + (n - 1)) }}</el-dropdown-item>
+                  </el-dropdown-menu></template>
+                </el-dropdown>
+              </template>
+            </el-table-column>
+            <el-table-column prop="vod_score" label="评分" width="65" align="right" class-name="col-num"></el-table-column>
+            <el-table-column label="人气" width="85" align="right" class-name="col-num"><template #default="s">{{ formatNum(s.row.vod_hits) }}</template></el-table-column>
+            <el-table-column label="操作" width="130" fixed="right">
+              <template #default="s"><div class="op-actions">
+                <el-button size="small" text @click="previewVod(s.row)">预览</el-button>
+                <el-button size="small" text type="primary" @click="openVodEdit(s.row)">编辑</el-button>
+                <el-button size="small" text type="danger" @click="deleteVod(s.row)">删除</el-button>
+              </div></template>
+            </el-table-column>
           </el-table>
-          <div style="display:flex;justify-content:flex-end;margin-top:16px">
-            <el-pagination background layout="total, prev, pager, next" :total="vodTotal" :page-size="vodQuery.pagesize"
-              :current-page="vodQuery.page" @current-change="p => { vodQuery.page = p; loadVods(); }"></el-pagination>
+          <div class="vod-pagination">
+            <el-pagination background layout="total, sizes, prev, pager, next, jumper" :total="vodTotal" :page-sizes="[15, 30, 50, 100]" :page-size="vodQuery.pagesize"
+              :current-page="vodQuery.page" @size-change="n => { vodQuery.pagesize = n; vodQuery.page = 1; loadVods(); }" @current-change="p => { vodQuery.page = p; loadVods(); }"></el-pagination>
           </div>
 
-          <!-- 视频编辑 -->
-          <el-dialog v-model="vodDialog" :title="vodForm.vod_id ? '编辑视频 #' + vodForm.vod_id : '新增视频'" class="vod-dialog" top="5vh">
-            <el-form label-width="72px">
-              <el-row :gutter="12">
-                <el-col :span="12"><el-form-item label="片名" required><el-input v-model="vodForm.vod_name" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="副标题"><el-input v-model="vodForm.vod_sub" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="分类"><el-select v-model="vodForm.type_id" style="width:100%"><el-option v-for="t in allTypes" :key="t.type_id" :label="t.type_name" :value="t.type_id"></el-option></el-select></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="备注"><el-input v-model="vodForm.vod_remarks" placeholder="如: 完结/更新至12集" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="年份"><el-input v-model="vodForm.vod_year" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="地区"><el-input v-model="vodForm.vod_area" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="语言"><el-input v-model="vodForm.vod_lang" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="评分"><el-input-number v-model="vodForm.vod_score" :min="0" :max="10" /></el-form-item></el-col>
-                <el-col :span="12"><el-form-item label="推荐度">
-                  <el-input-number v-model="vodForm.vod_recommend" :min="0" :max="9" />
-                  <div style="color:#909399;font-size:12px;margin-top:4px">0-9，9为最高推荐（首页Hero展示）</div>
-                </el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="导演"><el-input v-model="vodForm.vod_director" /></el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="主演"><el-input v-model="vodForm.vod_actor" /></el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="海报">
-                  <div style="display:flex;gap:10px;align-items:center;width:100%">
-                    <el-input v-model="vodForm.vod_pic" placeholder="图片URL" style="flex:1" />
-                    <el-button type="primary" size="small" @click="uploadPoster">上传海报</el-button>
-                  </div>
-                  <div v-if="vodForm.vod_pic" style="margin-top:8px">
-                    <img :src="vodForm.vod_pic" style="width:120px;height:160px;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic)" />
-                  </div>
-                </el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="Hero大图">
-                  <div style="display:flex;gap:10px;align-items:center;width:100%">
-                    <el-input v-model="vodForm.vod_pic_slide" placeholder="横版高清大图URL（推荐度≥9时显示在首页轮播）" style="flex:1" />
-                    <el-button type="success" size="small" @click="uploadSlidePic">上传Hero图</el-button>
-                  </div>
-                  <div style="color:#909399;font-size:12px;margin-top:4px">建议尺寸：1920×1080或1280×720，用于首页Hero轮播展示</div>
-                  <div v-if="vodForm.vod_pic_slide" style="margin-top:8px">
-                    <img :src="vodForm.vod_pic_slide" style="width:320px;height:180px;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer" @click="previewImage(vodForm.vod_pic_slide)" />
-                  </div>
-                </el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="播放源"><el-input v-model="vodForm.vod_play_from" placeholder="线路标识, 多个用 $$$ 分隔, 如 m3u8$$$qq" /></el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="播放地址"><el-input v-model="vodForm.vod_play_url" type="textarea" :rows="3" placeholder="第1集$地址1#第2集$地址2, 多线路用 $$$ 分隔" /></el-form-item></el-col>
-                <el-col :span="24"><el-form-item label="简介"><el-input v-model="vodForm.vod_content" type="textarea" :rows="4" /></el-form-item></el-col>
-              </el-row>
-            </el-form>
-            <template #footer>
-              <el-button @click="vodDialog = false">取消</el-button>
-              <el-button type="warning" :loading="vodSaving" @click="saveVod">保存</el-button>
+          <!-- 视频编辑: 参照 maccms 分区, 使用大抽屉承载完整信息 -->
+          <el-drawer v-model="vodDialog" class="vod-editor-drawer" size="1180px" :close-on-click-modal="false" destroy-on-close>
+            <template #header>
+              <div class="vod-editor-title"><span>{{ vodForm.vod_id ? '编辑视频' : '新增视频' }}</span><el-tag v-if="vodForm.vod_id" type="info">ID {{ vodForm.vod_id }}</el-tag></div>
             </template>
-          </el-dialog>
+            <div class="vod-editor-body" v-loading="vodDetailLoading">
+              <el-tabs v-model="vodEditorTab" class="vod-editor-tabs">
+                <el-tab-pane label="基础资料" name="base">
+                  <el-form label-width="78px" class="vod-base-form">
+                    <div class="vod-form-section">
+                      <div class="section-title">运营参数</div>
+                      <el-row :gutter="14">
+                        <el-col :span="8"><el-form-item label="分类" required><el-select v-model="vodForm.type_id" filterable style="width:100%"><el-option v-for="t in allTypes" :key="t.type_id" :label="(t.type_pid || 0) > 0 ? '　├ ' + t.type_name : t.type_name" :value="t.type_id"></el-option></el-select></el-form-item></el-col>
+                        <el-col :span="4"><el-form-item label="审核"><el-select v-model="vodForm.vod_status"><el-option label="已审核" :value="1"></el-option><el-option label="待审核" :value="0"></el-option></el-select></el-form-item></el-col>
+                        <el-col :span="4"><el-form-item label="完结"><el-select v-model="vodForm.vod_isend"><el-option label="已完结" :value="1"></el-option><el-option label="连载中" :value="0"></el-option></el-select></el-form-item></el-col>
+                        <el-col :span="4"><el-form-item label="推荐度"><el-input-number v-model="vodForm.vod_recommend" :min="0" :max="9" /></el-form-item></el-col>
+                        <el-col :span="4"><el-form-item label="评分"><el-input-number v-model="vodForm.vod_score" :min="0" :max="10" /></el-form-item></el-col>
+                      </el-row>
+                    </div>
+                    <div class="vod-form-section">
+                      <div class="section-title">影片信息</div>
+                      <el-row :gutter="14">
+                        <el-col :span="12"><el-form-item label="片名" required><el-input v-model="vodForm.vod_name" /></el-form-item></el-col>
+                        <el-col :span="12"><el-form-item label="副标题"><el-input v-model="vodForm.vod_sub" /></el-form-item></el-col>
+                        <el-col :span="10"><el-form-item label="拼音"><el-input v-model="vodForm.vod_en" placeholder="留空保存时自动生成" /></el-form-item></el-col>
+                        <el-col :span="4"><el-form-item label="首字母"><el-input v-model="vodForm.vod_letter" maxlength="10" /></el-form-item></el-col>
+                        <el-col :span="10"><el-form-item label="备注"><el-input v-model="vodForm.vod_remarks" placeholder="如: 完结 / 更新至12集" /></el-form-item></el-col>
+                        <el-col :span="12"><el-form-item label="TAG"><el-input v-model="vodForm.vod_tag" placeholder="多个标签用逗号分隔" /></el-form-item></el-col>
+                        <el-col :span="12"><el-form-item label="扩展分类"><el-input v-model="vodForm.vod_class" placeholder="如: 动作,科幻" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="年份"><el-input v-model="vodForm.vod_year" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="地区"><el-input v-model="vodForm.vod_area" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="语言"><el-input v-model="vodForm.vod_lang" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="版本"><el-input v-model="vodForm.vod_version" placeholder="HD / TC" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="总集数"><el-input-number v-model="vodForm.vod_total" :min="0" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="更新至"><el-input-number v-model="vodForm.vod_serial" :min="0" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="状态"><el-input v-model="vodForm.vod_state" placeholder="正片 / 预告" /></el-form-item></el-col>
+                        <el-col :span="6"><el-form-item label="豆瓣ID"><el-input v-model="vodForm.vod_douban_id" /></el-form-item></el-col>
+                        <el-col :span="24"><el-form-item label="导演"><el-input v-model="vodForm.vod_director" /></el-form-item></el-col>
+                        <el-col :span="24"><el-form-item label="主演"><el-input v-model="vodForm.vod_actor" /></el-form-item></el-col>
+                        <el-col :span="24"><el-form-item label="编剧"><el-input v-model="vodForm.vod_writer" /></el-form-item></el-col>
+                      </el-row>
+                    </div>
+                  </el-form>
+                </el-tab-pane>
+                <el-tab-pane name="play">
+                  <template #label>播放线路 <el-badge :value="vodPlayGroups.length" type="primary" class="play-tab-badge" /></template>
+                  <el-alert type="info" :closable="false" show-icon title="每条线路关联一个已有播放器；编辑线路不会自动创建播放器。每行一集，格式为：集名$播放地址。" />
+                  <div class="play-editor-toolbar"><el-button type="primary" plain @click="addVodPlayGroup">新增播放线路</el-button><span>共 {{ vodPlayGroups.length }} 条线路</span></div>
+                  <el-empty v-if="!vodPlayGroups.length" description="暂无播放线路，请点击新增播放线路" :image-size="70" />
+                  <div v-for="(group, index) in vodPlayGroups" :key="group.key" class="play-group-card">
+                    <div class="play-group-head">
+                      <span class="play-group-index">线路 {{ index + 1 }}</span>
+                      <el-select v-model="group.from" filterable placeholder="选择播放器" class="play-player-select">
+                        <el-option v-if="group.from && !vodPlayerMap[group.from]" :label="group.from + '（未关联）'" :value="group.from"></el-option>
+                        <el-option v-for="p in vodPlayers" :key="p.player_id" :label="p.player_name + ' (' + p.player_flag + ')' + (p.player_status === 1 ? '' : ' [停用]')" :value="p.player_flag" :disabled="p.player_status !== 1 && p.player_flag !== group.from"></el-option>
+                      </el-select>
+                      <el-input v-model="group.server" placeholder="服务器标识(可空)" class="play-server-input" />
+                      <el-input v-model="group.note" placeholder="线路备注(可空)" class="play-note-input" />
+                      <div class="play-group-actions">
+                        <el-button text :disabled="index === 0" @click="moveVodPlayGroup(index, -1)">上移</el-button>
+                        <el-button text :disabled="index === vodPlayGroups.length - 1" @click="moveVodPlayGroup(index, 1)">下移</el-button>
+                        <el-button text type="warning" @click="group.text = ''">清空</el-button>
+                        <el-button text type="danger" @click="removeVodPlayGroup(index)">删除</el-button>
+                      </div>
+                    </div>
+                    <el-input v-model="group.text" type="textarea" :rows="7" class="play-url-editor" placeholder="第1集$https://example.com/1.m3u8&#10;第2集$https://example.com/2.m3u8" />
+                    <div class="play-group-foot"><span>当前 {{ vodEpisodeCount(group.text) }} 集 · flag: <b>{{ group.from || '未选择' }}</b></span><div><el-button size="small" @click="correctVodEpisodes(group)">补全集名</el-button><el-button size="small" @click="reverseVodEpisodes(group)">倒序排列</el-button></div></div>
+                  </div>
+                </el-tab-pane>
+                <el-tab-pane label="图片与简介" name="media">
+                  <el-form label-width="82px">
+                    <div class="vod-image-grid">
+                      <div class="vod-image-field"><el-form-item label="海报"><div class="image-input-row"><el-input v-model="vodForm.vod_pic" placeholder="图片 URL 或本地上传" /><el-button type="primary" :loading="vodUploading === 'vod_pic'" @click="uploadVodImage('vod_pic')">上传</el-button></div></el-form-item><img v-if="vodForm.vod_pic" :src="vodForm.vod_pic" class="image-preview poster-preview" @click="previewImage(vodForm.vod_pic)" /></div>
+                      <div class="vod-image-field"><el-form-item label="缩略图"><div class="image-input-row"><el-input v-model="vodForm.vod_pic_thumb" placeholder="缩略图 URL 或本地上传" /><el-button :loading="vodUploading === 'vod_pic_thumb'" @click="uploadVodImage('vod_pic_thumb')">上传</el-button></div></el-form-item><img v-if="vodForm.vod_pic_thumb" :src="vodForm.vod_pic_thumb" class="image-preview poster-preview" @click="previewImage(vodForm.vod_pic_thumb)" /></div>
+                      <div class="vod-image-field slide-image-field"><el-form-item label="轮播大图"><div class="image-input-row"><el-input v-model="vodForm.vod_pic_slide" placeholder="推荐度 9 的首页轮播大图" /><el-button type="success" :loading="vodUploading === 'vod_pic_slide'" @click="uploadVodImage('vod_pic_slide')">上传</el-button></div></el-form-item><img v-if="vodForm.vod_pic_slide" :src="vodForm.vod_pic_slide" class="image-preview slide-preview" @click="previewImage(vodForm.vod_pic_slide)" /></div>
+                    </div>
+                    <el-form-item label="剧情摘要"><el-input v-model="vodForm.vod_blurb" type="textarea" :rows="3" placeholder="简短摘要" /></el-form-item>
+                    <el-form-item label="详细介绍"><el-input v-model="vodForm.vod_content" type="textarea" :rows="10" /></el-form-item>
+                  </el-form>
+                </el-tab-pane>
+                <el-tab-pane label="运营数据" name="stats">
+                  <el-form label-width="88px" class="vod-stats-form">
+                    <el-alert type="warning" :closable="false" title="一般无需手工修改人气数据；保存后会同步到前台展示。" />
+                    <el-row :gutter="16">
+                      <el-col :span="6"><el-form-item label="总人气"><el-input-number v-model="vodForm.vod_hits" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="日人气"><el-input-number v-model="vodForm.vod_hits_day" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="周人气"><el-input-number v-model="vodForm.vod_hits_week" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="月人气"><el-input-number v-model="vodForm.vod_hits_month" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="顶"><el-input-number v-model="vodForm.vod_up" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="踩"><el-input-number v-model="vodForm.vod_down" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="累计评分"><el-input-number v-model="vodForm.vod_score_all" :min="0" /></el-form-item></el-col>
+                      <el-col :span="6"><el-form-item label="评分次数"><el-input-number v-model="vodForm.vod_score_num" :min="0" /></el-form-item></el-col>
+                    </el-row>
+                    <div class="vod-time-meta"><span>入库时间：{{ formatTime(vodForm.vod_time_add) }}</span><span>最近更新：{{ formatTime(vodForm.vod_time) }}</span></div>
+                  </el-form>
+                </el-tab-pane>
+              </el-tabs>
+            </div>
+            <template #footer><div class="vod-editor-footer"><span>保存时会自动同步一级分类、拼音与首字母</span><div><el-button @click="vodDialog = false">取消</el-button><el-button type="primary" :loading="vodSaving" @click="saveVod">保存视频</el-button></div></div></template>
+          </el-drawer>
 
           <!-- 批量编辑视频 -->
           <el-dialog v-model="batchUpdateDialog" title="批量编辑视频" class="batch-dialog">
@@ -401,6 +495,12 @@
                     <el-option label="已审" value="1"></el-option>
                     <el-option label="待审" value="0"></el-option>
                   </el-select>
+                  <el-select v-model="batchUpdateForm.update.recommend" placeholder="修改推荐度(不改留空)" clearable style="width:100%">
+                    <el-option v-for="n in 10" :key="n - 1" :label="n - 1 === 0 ? '取消推荐 (0)' : '推荐 ' + (n - 1)" :value="String(n - 1)"></el-option>
+                  </el-select>
+                  <el-select v-model="batchUpdateForm.update.isend" placeholder="修改完结状态(不改留空)" clearable style="width:100%">
+                    <el-option label="已完结" value="1"></el-option><el-option label="连载中" value="0"></el-option>
+                  </el-select>
                   <el-input v-model="batchUpdateForm.update.year" placeholder="修改年份(不改留空)" clearable />
                   <el-input v-model="batchUpdateForm.update.area" placeholder="修改地区(不改留空)" clearable />
                   <el-input v-model="batchUpdateForm.update.lang" placeholder="修改语言(不改留空)" clearable />
@@ -411,6 +511,15 @@
               <el-button @click="batchUpdateDialog = false">取消</el-button>
               <el-button type="primary" :loading="batchUpdating" @click="doBatchUpdate">确认批量更新</el-button>
             </template>
+          </el-dialog>
+
+          <!-- 批量设置推荐度 -->
+          <el-dialog v-model="batchRecommendDialog" title="批量设置推荐度" class="move-dialog">
+            <el-form label-width="82px">
+              <el-form-item label="已选视频"><el-tag type="info">{{ vodSelection.length }} 部</el-tag></el-form-item>
+              <el-form-item label="推荐度" required><el-input-number v-model="batchRecommendValue" :min="0" :max="9" /><span class="form-help">0 为取消推荐，9 为轮播推荐</span></el-form-item>
+            </el-form>
+            <template #footer><el-button @click="batchRecommendDialog = false">取消</el-button><el-button type="primary" @click="doBatchRecommend">确认设置</el-button></template>
           </el-dialog>
 
           <!-- 批量移动分类 -->
@@ -702,6 +811,22 @@
                 <el-input v-model="collectForm.collect_filter_actor" placeholder="逗号分隔, 演员名含词则丢弃, 如 张三,李四" />
                 <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">留空=不过滤演员</div>
               </el-form-item>
+              <el-divider content-position="left"><span style="font-size:13px;color:#909399">合并规则</span></el-divider>
+              <el-form-item label="合并同名影片">
+                <el-switch v-model="collectForm.collect_merge" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="关闭" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">开启后, 不同资源站采集到的同名影片合并为一条, 按播放源 flag 追加线路(不同线路走不同播放器, 如电影天堂 dyttm3u8 / 非凡 ffm3u8); 关闭则全部当新影片入库(参考苹果CMS)</div>
+              </el-form-item>
+              <el-form-item label="匹配方式">
+                <el-radio-group v-model="collectForm.collect_merge_mode">
+                  <el-radio :value="0">精确(推荐)</el-radio>
+                  <el-radio :value="1">宽松</el-radio>
+                </el-radio-group>
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">精确=分类+片名+年份(任一方年份为空也合并, 避免误合并翻拍); 宽松=分类+片名(忽略年份差异, 适用于跨站年份写法不统一)</div>
+              </el-form-item>
+              <el-form-item label="空值保留">
+                <el-switch v-model="collectForm.collect_merge_keep" :active-value="1" :inactive-value="0" active-text="保留" inactive-text="覆盖" />
+                <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">开启后, 新采集值为空时保留旧值(防止第二站空字段覆盖第一站已有数据); 关闭则新值(含空)覆盖旧值(建议开启)</div>
+              </el-form-item>
               <el-divider content-position="left"><span style="font-size:13px;color:#909399">自动采集</span></el-divider>
               <el-form-item label="调度模式">
                 <el-radio-group v-model="scheduleMode">
@@ -895,6 +1020,13 @@
           <el-card style="max-width:720px">
             <template #header><span style="font-weight:600">播放器设置</span></template>
             <el-form label-width="130px">
+              <el-form-item label="默认播放器">
+                <el-radio-group v-model="settings.player_default">
+                  <el-radio value="dplayer">DPlayer</el-radio>
+                  <el-radio value="aliplayer">AliPlayer(阿里云)</el-radio>
+                </el-radio-group>
+                <div style="color:#909399;font-size:12px;margin-top:4px">全站播放页统一使用该播放器, 保存后刷新生效</div>
+              </el-form-item>
               <el-form-item label="解析接口地址">
                 <el-input v-model="settings.player_jx_url" placeholder="如 https://jx.xmflv.com/?url=" />
                 <div style="color:#909399;font-size:12px;line-height:1.6;margin-top:4px">

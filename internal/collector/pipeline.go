@@ -31,6 +31,22 @@ type VodSaveItem struct {
 	TypeName string `json:"type_name,omitempty"` // 本地分类名
 }
 
+// vodUpdate 待更新影片: 新采集数据 v + 旧记录 old(更新时空值保留旧值)
+type vodUpdate struct {
+	v   *model.Vod
+	old *model.Vod
+}
+
+// exactKey 去重/匹配主键: 分类|片名|年份(两端 trim, 避免空白导致匹配失败)
+func exactKey(tid int, name, year string) string {
+	return fmt.Sprintf("%d|%s|%s", tid, strings.TrimSpace(name), strings.TrimSpace(year))
+}
+
+// nameKey 片名兜底匹配键: 分类|片名(跨站年份缺失时用)
+func nameKey(tid int, name string) string {
+	return fmt.Sprintf("%d|%s", tid, strings.TrimSpace(name))
+}
+
 // SaveBatch 批量保存采集数据, 返回 (新增数, 更新数, 跳过数, 逐条影片处理明细)
 // bindMap 为全局绑定映射(苹果CMS模式): 远程分类ID -> 本地分类ID; 仅采集已绑定的条目
 // 跳过数 = 因未绑定本地分类(或绑定的分类已失效/页内重复)而未入库的条目数
@@ -42,6 +58,18 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 
 	// 0. 应用采集过滤(参考苹果CMS): 播放源过滤/年份过滤
 	items = applyFilters(items, rule)
+
+	// 0.1 合并规则(可配置, 默认开启): 不同资源站重名影片合并为一条、按 flag 追加播放线路,
+	//     不同线路由不同播放器承载(电影天堂 dyttm3u8 / 非凡 ffm3u8 等), 与苹果CMS一致。
+	//       mergeOn    = 是否合并: false 时一律新增, 不查库去重合并
+	//       mergeLoose = 匹配方式: true=宽松(分类+片名, 忽略年份); false=精确(分类+片名+年份, 空年份兜底)
+	//       mergeKeep  = 空值保留: true=新值为空保留旧值(防多站互覆盖); false=新值(含空)覆盖旧值
+	mergeOn, mergeLoose, mergeKeep := true, false, true
+	if rule != nil {
+		mergeOn = rule.CollectMerge != 0
+		mergeLoose = rule.CollectMergeMode != 0
+		mergeKeep = rule.CollectMergeKeep != 0
+	}
 
 	// 1. 解析分类(苹果CMS模式): 用远程分类ID查全局绑定表, 未绑定的条目跳过(不入库)
 	if len(bindMap) == 0 {
@@ -58,6 +86,7 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 
 	// 2. 转换为 model.Vod
 	vods := make([]*model.Vod, 0, len(items))
+	vodRaws := make([]VodRaw, 0, len(items)) // 与 vods 对齐, 供更新时判断字段是否真实来自采集源
 	results := make([]VodSaveItem, 0, len(items))
 	typeKeyExists := map[string]struct{}{}
 	skipped := 0
@@ -77,7 +106,7 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 			continue
 		}
 		v := vodFromRaw(it, tid, typeParents[tid])
-		key := fmt.Sprintf("%d|%s|%s", v.TypeID, v.VodName, v.VodYear)
+		key := exactKey(v.TypeID, v.VodName, v.VodYear)
 		if _, dup := typeKeyExists[key]; dup {
 			skipped++ // 页内重复(同分类同片名同年份), 跳过
 			results = append(results, VodSaveItem{Name: it.VodName, Status: "skipped", TypeName: typeNames[tid]})
@@ -85,27 +114,57 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 		}
 		typeKeyExists[key] = struct{}{}
 		vods = append(vods, v)
+		vodRaws = append(vodRaws, *it)
 	}
 	if len(vods) == 0 {
 		return 0, 0, skipped, results, nil
 	}
 
-	// 3. 查询已存在记录做去重(取回旧播放源用于合并)
-	exists := p.findExists(vods)
+	// 3. 查询已存在记录做去重(仅合并开启时查库; 关闭时全部按新增处理, 不产生跨站合并)
+	exists := map[string]*model.Vod{}
+	nameLookup := map[string]*model.Vod{}
+	if mergeOn {
+		exists = p.findExists(vods)
+		// 3.1 片名兜底匹配: 精确键未命中的按 分类+片名 查库, 供精确/宽松两种模式使用。
+		//     - 精确模式(默认): 仅任一方年份为空才合并, 避免误合并翻拍(凶火 1984/2022)
+		//     - 宽松模式: 同名即合并, 忽略年份差异(适用于跨站年份写法不统一的站点)
+		var unmatched []*model.Vod
+		for _, v := range vods {
+			if _, ok := exists[exactKey(v.TypeID, v.VodName, v.VodYear)]; !ok {
+				unmatched = append(unmatched, v)
+			}
+		}
+		nameLookup = p.findExistsByName(unmatched)
+	}
 
 	// 4. 分组: 新增 / 更新
 	now := time.Now().Unix()
 	var toInsert []*model.Vod
-	var toUpdate []*model.Vod
-	for _, v := range vods {
-		key := fmt.Sprintf("%d|%s|%s", v.TypeID, v.VodName, v.VodYear)
-		if old, ok := exists[key]; ok {
+	var toUpdate []vodUpdate
+	for i, v := range vods {
+		raw := vodRaws[i]
+		var old *model.Vod
+		if mergeOn {
+			if o, ok := exists[exactKey(v.TypeID, v.VodName, v.VodYear)]; ok {
+				old = o
+			} else if o, ok := nameLookup[nameKey(v.TypeID, v.VodName)]; ok {
+				// 精确模式: 仅任一方年份为空才合并(避免误合并翻拍); 宽松模式: 同名即合并
+				if mergeLoose || o.VodYear == "" || v.VodYear == "" {
+					old = o
+				}
+			}
+		}
+		if old != nil {
 			v.VodID = old.VodID
 			v.VodTimeAdd = old.VodTimeAdd // 保留原始入库时间
 			// 播放源合并(与 maccms 一致): 新播放组追加, 同名播放组替换地址, 保留本地手工添加的组
 			v.VodPlayFrom, v.VodPlayURL = mergePlayGroups(old.VodPlayFrom, old.VodPlayURL, v.VodPlayFrom, v.VodPlayURL)
 			v.VodPlayServer = rebuildServer(v.VodPlayFrom)
-			toUpdate = append(toUpdate, v)
+			// 源未提供简介时, 保留已有真实简介(避免兜底生成文案覆盖) —— 仅空值保留开启时生效
+			if mergeKeep && strings.TrimSpace(raw.Content) == "" && strings.TrimSpace(raw.Blurb) == "" && old.VodContent != "" {
+				v.VodContent = old.VodContent
+			}
+			toUpdate = append(toUpdate, vodUpdate{v: v, old: old})
 		} else {
 			v.VodTimeAdd = now
 			v.VodTime = now
@@ -117,7 +176,9 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 	if rule != nil && rule.CollectSyncPicOpt == 1 {
 		all := make([]*model.Vod, 0, len(toInsert)+len(toUpdate))
 		all = append(all, toInsert...)
-		all = append(all, toUpdate...)
+		for _, u := range toUpdate {
+			all = append(all, u.v)
+		}
 		downloadVodPics(all)
 	}
 
@@ -133,13 +194,13 @@ func (p *Pipeline) SaveBatch(items []VodRaw, bindMap map[int]int, rule *model.Co
 		}
 	}
 	if len(toUpdate) > 0 {
-		for _, v := range toUpdate {
-			v.VodTime = now
-			if err := p.updateVod(v); err != nil {
+		for _, u := range toUpdate {
+			u.v.VodTime = now
+			if err := p.updateVod(u.v, u.old, mergeKeep); err != nil {
 				return added, updated, skipped, results, err
 			}
 			updated++
-			results = append(results, VodSaveItem{Name: v.VodName, Status: "updated", TypeName: typeNames[v.TypeID]})
+			results = append(results, VodSaveItem{Name: u.v.VodName, Status: "updated", TypeName: typeNames[u.v.TypeID]})
 		}
 	}
 	// 采集/新增成功, 立即失效首页缓存, 使前台即时反映新数据
@@ -158,7 +219,10 @@ func skipItems(items []VodRaw) []VodSaveItem {
 	return out
 }
 
-// updateVod 只更新采集来源字段, 按 map 强制写入(含零值), 避免结构体 Updates 跳过空字段导致旧值残留。
+// updateVod 更新已存在影片: 采集来源非空字段覆盖旧值。
+// keep=true(默认): 采集为空的字段保留旧值, 多站采集时第二站未返回的演员/封面/简介等
+//                  不会把第一站已有的好数据清空。
+// keep=false(规则"空值保留"关闭): 新值(含空)一律覆盖旧值。
 // 不更新的字段(保留后台手工编辑与运营统计):
 //   - 手工编辑: vod_status(上下架/审核)、vod_color、vod_tag、vod_recommend、vod_points、
 //     group_id、vod_play_note、vod_plot / vod_plot_name / vod_plot_detail
@@ -166,41 +230,61 @@ func skipItems(items []VodRaw) []VodSaveItem {
 //     vod_time_hits、vod_time_make
 //
 // 新增记录走 Create, 上述字段在 vodFromRaw 中为零值, 由 DB 默认值兜底, 不受影响。
-func (p *Pipeline) updateVod(v *model.Vod) error {
+func (p *Pipeline) updateVod(v, old *model.Vod, keep bool) error {
+	// nz: keep=true 时新值非空用新值、否则保留旧值; keep=false 时一律用新值
+	nz := func(newV, oldV string) string {
+		if !keep {
+			return newV
+		}
+		if strings.TrimSpace(newV) != "" {
+			return newV
+		}
+		return oldV
+	}
+	// nzi: 数值型同理(评分为 0 表示源未提供; keep=true 时保留旧值)
+	nzi := func(newV, oldV int) int {
+		if !keep {
+			return newV
+		}
+		if newV != 0 {
+			return newV
+		}
+		return oldV
+	}
 	return p.db.Model(v).Updates(map[string]interface{}{
 		"type_id":         v.TypeID,
 		"type_id_1":       v.TypeID1,
-		"vod_name":        v.VodName,
-		"vod_sub":         v.VodSub,
-		"vod_en":          v.VodEn,
-		"vod_letter":      v.VodLetter,
-		"vod_class":       v.VodClass,
-		"vod_pic":         v.VodPic,
-		"vod_pic_thumb":   v.VodPicThumb,
-		"vod_pic_slide":   v.VodPicSlide,
-		"vod_actor":       v.VodActor,
-		"vod_director":    v.VodDirector,
-		"vod_writer":      v.VodWriter,
-		"vod_blurb":       v.VodBlurb,
-		"vod_remarks":     v.VodRemarks,
-		"vod_area":        v.VodArea,
-		"vod_lang":        v.VodLang,
-		"vod_year":        v.VodYear,
-		"vod_version":     v.VodVersion,
-		"vod_state":       v.VodState,
-		"vod_content":     v.VodContent,
+		"vod_name":        nz(v.VodName, old.VodName),
+		"vod_sub":         nz(v.VodSub, old.VodSub),
+		"vod_en":          nz(v.VodEn, old.VodEn),
+		"vod_letter":      nz(v.VodLetter, old.VodLetter),
+		"vod_class":       nz(v.VodClass, old.VodClass),
+		"vod_pic":         nz(v.VodPic, old.VodPic),
+		"vod_pic_thumb":   nz(v.VodPicThumb, old.VodPicThumb),
+		"vod_pic_slide":   nz(v.VodPicSlide, old.VodPicSlide),
+		"vod_actor":       nz(v.VodActor, old.VodActor),
+		"vod_director":    nz(v.VodDirector, old.VodDirector),
+		"vod_writer":      nz(v.VodWriter, old.VodWriter),
+		"vod_blurb":       nz(v.VodBlurb, old.VodBlurb),
+		"vod_remarks":     nz(v.VodRemarks, old.VodRemarks),
+		"vod_area":        nz(v.VodArea, old.VodArea),
+		"vod_lang":        nz(v.VodLang, old.VodLang),
+		"vod_year":        nz(v.VodYear, old.VodYear),
+		"vod_version":     nz(v.VodVersion, old.VodVersion),
+		"vod_state":       nz(v.VodState, old.VodState),
+		"vod_content":     v.VodContent, // 已在 SaveBatch 处理: 源无简介时保留旧值
 		"vod_play_from":   v.VodPlayFrom,
 		"vod_play_url":    v.VodPlayURL,
 		"vod_play_server": v.VodPlayServer,
-		"vod_down_from":   v.VodDownFrom,
-		"vod_down_url":    v.VodDownURL,
-		"vod_douban_id":   v.VodDoubanID,
-		"vod_score":       v.VodScore,
-		"vod_score_all":   v.VodScoreAll,
-		"vod_score_num":   v.VodScoreNum,
-		"vod_serial":      v.VodSerial,
-		"vod_isend":       v.VodIsend,
-		"vod_total":       v.VodTotal,
+		"vod_down_from":   nz(v.VodDownFrom, old.VodDownFrom),
+		"vod_down_url":    nz(v.VodDownURL, old.VodDownURL),
+		"vod_douban_id":   nz(v.VodDoubanID, old.VodDoubanID),
+		"vod_score":       nzi(v.VodScore, old.VodScore),
+		"vod_score_all":   nzi(v.VodScoreAll, old.VodScoreAll),
+		"vod_score_num":   nzi(v.VodScoreNum, old.VodScoreNum),
+		"vod_serial":      nzi(v.VodSerial, old.VodSerial),
+		"vod_isend":       nzi(v.VodIsend, old.VodIsend),
+		"vod_total":       nzi(v.VodTotal, old.VodTotal),
 		"vod_time":        v.VodTime,
 	}).Error
 }
@@ -452,8 +536,8 @@ func parseIntSafe(s string) int {
 	return n
 }
 
-// findExists 查询已存在记录 (type_id, name, year), 返回 key -> 旧记录
-// 带回旧播放源与入库时间, 供更新时合并播放组/保留 vod_time_add
+// findExists 查询已存在记录 (type_id, name, year), 返回 exactKey -> 旧记录(全字段)。
+// 取回全字段供更新时空值保留旧值(演员/封面/简介等)与合并播放组。
 func (p *Pipeline) findExists(vods []*model.Vod) map[string]*model.Vod {
 	result := map[string]*model.Vod{}
 	if len(vods) == 0 {
@@ -465,7 +549,7 @@ func (p *Pipeline) findExists(vods []*model.Vod) map[string]*model.Vod {
 	seen := map[string]struct{}{}
 	byType := map[int][]*model.Vod{}
 	for _, v := range vods {
-		key := fmt.Sprintf("%d|%s|%s", v.TypeID, v.VodName, v.VodYear)
+		key := exactKey(v.TypeID, v.VodName, v.VodYear)
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -483,12 +567,50 @@ func (p *Pipeline) findExists(vods []*model.Vod) map[string]*model.Vod {
 			var found []model.Vod
 			p.db.Where("type_id = ? AND vod_name IN ? AND vod_year IN ?",
 				tid, namesOf(part), yearsOf(part)).
-				Select("vod_id, type_id, vod_name, vod_year, vod_time_add, vod_play_from, vod_play_url, vod_play_server, vod_play_note").
 				Find(&found)
 			for idx := range found {
 				f := found[idx]
-				key := fmt.Sprintf("%d|%s|%s", f.TypeID, f.VodName, f.VodYear)
-				result[key] = &f
+				result[exactKey(f.TypeID, f.VodName, f.VodYear)] = &f
+			}
+		}
+	}
+	return result
+}
+
+// findExistsByName 按 分类+片名 查询已存在记录, 返回 nameKey -> 旧记录(全字段)。
+// 用于跨站年份兜底匹配: 精确键未命中时, 若任一方年份为空则视为同片合并。
+func (p *Pipeline) findExistsByName(vods []*model.Vod) map[string]*model.Vod {
+	result := map[string]*model.Vod{}
+	if len(vods) == 0 {
+		return result
+	}
+	seen := map[string]struct{}{}
+	byType := map[int][]*model.Vod{}
+	for _, v := range vods {
+		k := nameKey(v.TypeID, v.VodName)
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		byType[v.TypeID] = append(byType[v.TypeID], v)
+	}
+	const batch = 200
+	for tid, list := range byType {
+		for i := 0; i < len(list); i += batch {
+			end := i + batch
+			if end > len(list) {
+				end = len(list)
+			}
+			part := list[i:end]
+			var found []model.Vod
+			p.db.Where("type_id = ? AND vod_name IN ?", tid, namesOf(part)).
+				Find(&found)
+			for idx := range found {
+				f := found[idx]
+				k := nameKey(f.TypeID, f.VodName)
+				if _, ok := result[k]; !ok {
+					result[k] = &f
+				}
 			}
 		}
 	}

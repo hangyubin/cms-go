@@ -25,6 +25,13 @@ mxone pro开源版无加密.zip
 templates/mxone pro开源版无加密/
 *.ours.bak
 
+# 第三方参考源码与安装包(仅本地对照, 不入库)
+maccms/
+maccms10-*.zip
+
+# 本地验证截图
+.screenshots/
+
 # 临时目录
 tmp_dbcheck/
 

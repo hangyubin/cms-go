@@ -126,6 +126,7 @@ func Setup(r *gin.Engine, webFS FrontWebFS, themeMgr *theme.Manager, db *gorm.DB
 
 				auth.GET("/vods", adminH.ListVods)
 				auth.GET("/vods/filter-options", adminH.VodFilterOptions)
+				auth.POST("/vod-image", adminH.UploadVodImage)
 				auth.GET("/vod/:id", adminH.GetVod)
 				auth.POST("/vod", adminH.SaveVod)
 				auth.DELETE("/vod/:id", adminH.DeleteVod)

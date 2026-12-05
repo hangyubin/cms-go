@@ -1,8 +1,15 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -207,16 +214,20 @@ func (h *AdminHandler) DeleteType(c *gin.Context) {
 
 func (h *AdminHandler) ListVods(c *gin.Context) {
 	q := service.AdminVodQuery{
-		TypeID:   intQuery(c, "type_id"),
-		Keyword:  c.Query("keyword"),
-		Status:   intQuery(c, "status"),
-		Sort:     c.Query("sort"),
-		Area:     c.Query("area"),
-		Year:     c.Query("year"),
-		Lang:     c.Query("lang"),
-		HasPlay:  intQuery(c, "has_play"),
-		Page:     intQuery(c, "page"),
-		PageSize: intQuery(c, "pagesize"),
+		TypeID:    intQuery(c, "type_id"),
+		Keyword:   c.Query("keyword"),
+		Status:    intQuery(c, "status"),
+		Recommend: intQueryDefault(c, "recommend", -1),
+		IsEnd:     intQuery(c, "isend"),
+		Sort:      c.Query("sort"),
+		Area:      c.Query("area"),
+		Year:      c.Query("year"),
+		Lang:      c.Query("lang"),
+		Player:    c.Query("player"),
+		HasPlay:   intQuery(c, "has_play"),
+		Pic:       intQuery(c, "pic"),
+		Page:      intQuery(c, "page"),
+		PageSize:  intQuery(c, "pagesize"),
 	}
 	pd, list, err := h.svc.ListVods(q)
 	if err != nil {
@@ -234,6 +245,56 @@ func (h *AdminHandler) VodFilterOptions(c *gin.Context) {
 		return
 	}
 	OK(c, data)
+}
+
+// UploadVodImage 上传视频海报/缩略图/轮播图, 返回本地可访问 URL。
+func (h *AdminHandler) UploadVodImage(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		Fail(c, "请选择图片文件")
+		return
+	}
+	defer file.Close()
+	const maxSize = 10 << 20
+	if header.Size <= 0 || header.Size > maxSize {
+		Fail(c, "图片不能为空且不能超过 10MB")
+		return
+	}
+	buf := make([]byte, 512)
+	n, err := file.Read(buf)
+	if err != nil && err != io.EOF {
+		Fail(c, "读取图片失败")
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		Fail(c, "读取图片失败")
+		return
+	}
+	exts := map[string]string{
+		"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp",
+	}
+	ext, ok := exts[http.DetectContentType(buf[:n])]
+	if !ok {
+		Fail(c, "仅支持 JPG、PNG、GIF、WebP 图片")
+		return
+	}
+	dir := filepath.Join("uploads", "vod", time.Now().Format("200601"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		Fail(c, "创建图片目录失败")
+		return
+	}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		Fail(c, "生成图片文件名失败")
+		return
+	}
+	name := fmt.Sprintf("%d_%s%s", time.Now().Unix(), hex.EncodeToString(nonce[:]), ext)
+	dst := filepath.Join(dir, name)
+	if err := c.SaveUploadedFile(header, dst); err != nil {
+		Fail(c, "保存图片失败")
+		return
+	}
+	OKMsg(c, "图片上传成功", gin.H{"url": "/" + filepath.ToSlash(dst)})
 }
 
 func (h *AdminHandler) GetVod(c *gin.Context) {
@@ -332,14 +393,15 @@ func (h *AdminHandler) BatchUpdateVods(c *gin.Context) {
 func (h *AdminHandler) BatchVods(c *gin.Context) {
 	var req struct {
 		IDs    []int  `json:"ids"`
-		Action string `json:"action"` // delete / audit / unaudit / move
+		Action string `json:"action"` // delete/audit/unaudit/move/recommend/finish/unfinished
 		TypeID int    `json:"type_id"`
+		Value  *int   `json:"value"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Fail(c, "参数错误: "+err.Error())
 		return
 	}
-	n, err := h.svc.BatchVods(req.IDs, req.Action, req.TypeID)
+	n, err := h.svc.BatchVods(req.IDs, req.Action, req.TypeID, req.Value)
 	if err != nil {
 		Fail(c, err.Error())
 		return

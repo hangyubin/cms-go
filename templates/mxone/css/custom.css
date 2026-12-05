@@ -151,6 +151,15 @@ html[data-theme="black"] {
 .mxpro .play-nav .ep-btn { border: 1px solid #e9ecef; background: #fff; color: #282828; line-height: 34px; padding: 0 14px; border-radius: 8px; cursor: pointer; }
 .mxpro .play-nav .ep-btn:disabled { color: #c2c6d0; cursor: not-allowed; }
 .mxpro .play-nav .ep-now { font-size: 14px; }
+/* AliPlayer 尺寸修正: 播放器脚本会给容器写内联宽高, 必须强制铺满 16:9 包裹层 */
+.mxpro #player, .mxpro #player.prism-player { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; }
+.mxpro #player .prism-player { width: 100% !important; height: 100% !important; }
+.mxpro #player video { width: 100% !important; height: 100% !important; object-fit: contain; }
+/* AliPlayer 的 video 默认 left/top:50% + translate(-50%,-50%) 居中, 与旧版 top/left:0 规则叠加会只显示左上角一块, 这里统一重置 */
+.mxpro #player.prism-player video { position: absolute; left: 0 !important; top: 0 !important; transform: none !important; }
+/* AliPlayer 静音自动播放时的恢复声音按钮 */
+.mxpro .ali-unmute { position: absolute; top: 14px; right: 14px; z-index: 20; align-items: center; padding: 6px 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 13px; line-height: 1.5; cursor: pointer; backdrop-filter: blur(4px); transition: background .15s ease; }
+.mxpro .ali-unmute:hover { background: rgba(229,9,20,.88); }
 
 /* 娣辫壊妯″紡閫傞厤锛氭挱鏀鹃〉涓婁笅闆嗘寜閽拰閫夐泦鍒楄〃 */
 html[data-theme="black"] .mxpro .play-nav,
@@ -315,6 +324,22 @@ body.black .mxpro .module-tab .module-tab-item.active {
   background: #fff0ec; color: #e50914; font-weight: 700;
 }
 .mxpro .module-play-list-link.active::after { border: none; }
+/* 播放页选集列表: 按钮等宽加宽, 每行三列; 详情页选集不受影响 */
+.mxpro .player-list .module-play-list-link {
+  flex: 0 0 calc((100% - 18px) / 3);
+  width: calc((100% - 18px) / 3);
+  max-width: calc((100% - 18px) / 3);
+  padding: 0 14px;
+  margin: 3px;
+}
+/* 播放页选集: 取消内层滚动条, 只保留外层 .module-list 的滚动条 */
+.mxpro .player-list .module-play-list {
+  max-height: none;
+  overflow: visible;
+  scrollbar-width: none;
+  padding: 6px 4px;
+}
+.mxpro .player-list .module-play-list::-webkit-scrollbar { width: 0; height: 0; display: none; }
 /* 移除选集/播放源选中项的边框与阴影(深色背景下尤其突兀, 选中态靠背景色+文字色区分) */
 .mxpro .player-heading .module-tab-item.active { border: none; box-shadow: none; }
 .mxpro .module-tab-item.active { box-shadow: none; }

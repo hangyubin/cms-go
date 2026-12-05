@@ -54,7 +54,7 @@ function adminCollect(ctx) {
 
   const collectDialog = ref(false);
   const scheduleMode = ref('off'); // 调度模式: off 不启用 / time 每天定时 / interval 间隔采集
-  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_sync_pic_opt: 0, collect_filter: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0, collect_auto_range: 'today' });
+  const emptyCollect = () => ({ collect_id: 0, collect_name: '', collect_url: '', collect_type: 1, collect_mid: 1, collect_param: '', collect_appid: '', collect_appkey: '', collect_opt: 0, collect_sync_pic_opt: 0, collect_filter: 1, collect_merge: 1, collect_merge_mode: 0, collect_merge_keep: 1, collect_filter_from: '', collect_filter_year: '', collect_filter_lang: '', collect_filter_area: '', collect_filter_actor: '', collect_timer: '', collect_interval: 0, collect_auto_range: 'today' });
   const collectForm = ref(emptyCollect());
   const rangeLabel = (r) => ({ today: '今日', week: '本周', all: '全部' })[r] || '今日';
   // 调度摘要(供表格列展示): { on, mode, label, range }

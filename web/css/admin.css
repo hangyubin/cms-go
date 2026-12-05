@@ -129,7 +129,7 @@ body {
   font-variant-numeric: tabular-nums;
   box-shadow: var(--mx-shadow-sm);
 }
-.admin-table.el-table .el-table__cell { padding: 11px 14px; }
+.admin-table.el-table .el-table__cell { padding: 11px 0; }
 .admin-table.el-table th.el-table__cell {
   background: #fafbfc !important; color: #4b5563;
   font-weight: 600; font-size: 13px; letter-spacing: .2px;
@@ -160,10 +160,10 @@ body {
 .admin-table .op-actions .el-button { padding: 4px 8px; font-size: 12px; }
 .admin-table .op-actions .el-button.is-text { padding: 4px 3px; }
 .admin-table .op-actions .el-dropdown { display: inline-flex; }
-/* 海报缩略图统一规格 */
+/* 海报按原图比例完整显示, 不裁剪、不拉伸。 */
 .vod-poster {
-  display: block; width: 52px; height: 70px; object-fit: cover;
-  border-radius: 6px; background: #f1f3f5; cursor: pointer;
+  display: block; width: 60px; height: 80px; object-fit: contain;
+  margin: 0 auto; border-radius: 6px; background: #f5f6f8; cursor: zoom-in;
   box-shadow: 0 2px 8px rgba(16,24,40,.12);
   transition: transform .18s ease, box-shadow .18s ease;
 }
@@ -172,8 +172,8 @@ body {
 .admin-table .el-table__empty-block { padding: 32px 0; }
 .admin-table .el-table__empty-text { color: #9aa0a6; font-size: 13px; }
 /* 密度档位微调(Element size 只调行高, 这里补单元格内边距) */
-.admin-table.el-table--small .el-table__cell { padding: 6px 10px; }
-.admin-table.el-table--large .el-table__cell { padding: 15px 16px; }
+.admin-table.el-table--small .el-table__cell { padding: 6px 0; }
+.admin-table.el-table--large .el-table__cell { padding: 15px 0; }
 /* 表格外层横向滚动容器 */
 .table-scroll { width: 100%; overflow-x: auto; }
 .table-scroll::-webkit-scrollbar { height: 8px; }
@@ -627,7 +627,7 @@ body {
   .stat-card { padding: 14px 14px 16px; }
   .stat-card .num { font-size: 24px; }
   .stat-card .icon { width: 38px; height: 38px; font-size: 18px; }
-  .el-table .el-table__cell { padding: 8px 6px; font-size: 13px; }
+  .el-table .el-table__cell { padding: 8px 0; font-size: 13px; }
   .page-title { font-size: 15px; }
 }
 @media (max-width: 768px) {
@@ -644,7 +644,7 @@ body {
   .login-card { padding: 32px 20px; }
   .toolbar { gap: 8px; }
   .toolbar .el-select, .toolbar .el-input, .toolbar > select { width: 100% !important; max-width: 100% !important; }
-  .el-table .el-table__cell { padding: 6px 4px; font-size: 12px; }
+  .el-table .el-table__cell { padding: 6px 0; font-size: 12px; }
   .el-dialog.vod-dialog,
   .el-dialog.batch-dialog,
   .el-dialog.move-dialog,
@@ -715,6 +715,86 @@ body {
 /* 横向滚动条滑块始终可见(覆盖 el-scrollbar 的 hidden-default 低透明度) */
 .admin-table .el-scrollbar__bar { opacity: 1 !important; }
 .admin-table .el-scrollbar__thumb { opacity: 1 !important; background-color: rgba(0,0,0,.28) !important; }
+
+/* ================= 视频管理(maccms 风格核心运营版) ================= */
+.vod-filter-card { background: #fff; border: 1px solid var(--mx-border); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; box-shadow: var(--mx-shadow-sm); }
+.vod-filter-card .toolbar { margin-bottom: 0; }
+.vod-filter-main .advanced-toggle { margin-left: auto; }
+.vod-filter-advanced { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 12px; margin-top: 12px; border-top: 1px dashed #e5e7eb; }
+.vod-action-bar { margin-bottom: 12px; }
+.vod-batch-bar { padding: 9px 12px; margin-bottom: 12px; background: #fff7f1; border: 1px solid #ffd9c2; border-radius: 10px; }
+.vod-pagination { display: flex; justify-content: flex-end; margin-top: 16px; }
+.vod-admin-table .vod-name-column .cell { white-space: normal !important; min-width: 0; }
+.vod-title-line, .vod-sub-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vod-title-line { line-height: 23px; }
+.vod-sub-line { margin-top: 3px; color: #909399; font-size: 12px; line-height: 20px; }
+.vod-title-line > span:first-child, .vod-sub-line > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vod-name-link { color: #303133; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vod-name-link:hover { color: var(--mx-primary); }
+.vod-status-tag { cursor: pointer; flex-shrink: 0; }
+.vod-recommend-trigger { cursor: pointer; min-width: 44px; user-select: none; }
+.vod-recommend-trigger:hover { box-shadow: 0 0 0 2px rgba(255,113,31,.14); }
+.is-active-recommend { color: var(--mx-primary) !important; font-weight: 700; background: #fff7f1 !important; }
+.vod-line-list { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0; }
+.vod-line-list .el-tag { max-width: 100%; }
+.danger-item { color: #f56c6c !important; }
+
+.vod-editor-drawer { max-width: 96vw !important; }
+.vod-editor-drawer .el-drawer__header { margin-bottom: 0; padding: 16px 22px; border-bottom: 1px solid var(--mx-border); color: #303133; }
+.vod-editor-drawer .el-drawer__body { padding: 0 22px 20px; }
+.vod-editor-drawer .el-drawer__footer { padding: 12px 22px; border-top: 1px solid var(--mx-border); }
+.vod-editor-title { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+.vod-editor-tabs > .el-tabs__header { position: sticky; top: 0; z-index: 5; background: #fff; margin-bottom: 16px; }
+.vod-editor-tabs .el-tabs__item { font-size: 14px; height: 48px; }
+.vod-editor-body { min-height: 300px; }
+.vod-form-section { border: 1px solid #ebeef5; border-radius: 10px; padding: 16px 16px 2px; margin-bottom: 16px; background: #fff; }
+.vod-form-section .section-title { font-size: 14px; }
+.vod-editor-drawer .el-input-number { width: 100%; }
+.vod-editor-drawer .el-select { width: 100%; }
+.play-tab-badge { margin-left: 5px; vertical-align: 2px; }
+.play-editor-toolbar { display: flex; align-items: center; justify-content: space-between; margin: 14px 0; color: #909399; font-size: 13px; }
+.play-group-card { border: 1px solid #dfe5ec; border-radius: 12px; padding: 14px; margin-bottom: 14px; background: #fafbfc; }
+.play-group-head { display: grid; grid-template-columns: 64px 240px 165px 155px minmax(250px, 1fr); gap: 9px; align-items: center; margin-bottom: 10px; }
+.play-group-index { font-size: 13px; font-weight: 700; color: #606266; }
+.play-group-actions { display: flex; justify-content: flex-end; align-items: center; white-space: nowrap; }
+.play-group-actions .el-button { margin-left: 0; padding: 5px 6px; }
+.play-url-editor .el-textarea__inner { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.65; background: #fff; }
+.play-group-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: #909399; font-size: 12px; }
+.play-group-foot b { color: #606266; }
+.vod-image-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.vod-image-field { padding: 14px 14px 4px; border: 1px solid #ebeef5; border-radius: 10px; background: #fafbfc; }
+.image-input-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.image-input-row .el-button { flex-shrink: 0; }
+.image-preview { display: block; object-fit: cover; border-radius: 8px; border: 1px solid #e4e7ed; cursor: zoom-in; margin: 0 auto 12px; background: #fff; }
+.poster-preview { width: 110px; height: 148px; }
+.slide-preview { width: 220px; max-width: 100%; height: 124px; }
+.vod-stats-form { padding-top: 4px; }
+.vod-stats-form .el-alert { margin-bottom: 20px; }
+.vod-time-meta { display: flex; gap: 28px; padding: 16px; border-radius: 10px; background: #f5f7fa; color: #909399; font-size: 13px; }
+.vod-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: #909399; font-size: 12px; }
+.form-help { margin-left: 10px; color: #909399; font-size: 12px; }
+
+@media (max-width: 1100px) {
+  .play-group-head { grid-template-columns: 60px 220px 150px 1fr; }
+  .play-group-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .vod-image-grid { grid-template-columns: 1fr; }
+  .vod-image-field { display: grid; grid-template-columns: 1fr 130px; align-items: center; }
+  .vod-image-field .el-form-item { margin-bottom: 12px; }
+  .slide-image-field { grid-template-columns: 1fr 230px; }
+}
+@media (max-width: 768px) {
+  .vod-filter-main .advanced-toggle { margin-left: 0; }
+  .vod-filter-advanced .el-select { width: 100% !important; }
+  .vod-editor-drawer { max-width: 100vw !important; }
+  .vod-editor-drawer .el-drawer__body { padding: 0 12px 16px; }
+  .vod-editor-drawer .el-col { flex: 0 0 100% !important; max-width: 100% !important; }
+  .play-group-head { grid-template-columns: 1fr; }
+  .play-group-index { padding-top: 4px; }
+  .play-group-actions { grid-column: auto; flex-wrap: wrap; justify-content: flex-start; }
+  .play-group-foot, .vod-editor-footer, .vod-time-meta { align-items: flex-start; flex-direction: column; }
+  .vod-image-field, .slide-image-field { display: block; }
+  .vod-pagination { justify-content: flex-start; overflow-x: auto; }
+}
 
 /* ================= 首页仪表盘 ================= */
 /* 侧边栏置顶首页入口 */

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/vendor/mxpro/user.css?v={{buildTag}}">
   <link rel="stylesheet" id="theme-css" href="/vendor/mxpro/white.css?v={{buildTag}}">
   <link rel="stylesheet" href="/css/custom.css?v={{buildTag}}">
+  {{block "head" .}}{{end}}
 </head>
 <body>
 <div class="mxpro{{if .BodyClass}} {{.BodyClass}}{{else if .IsHome}} homepage{{else}} page{{end}}">

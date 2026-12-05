@@ -182,6 +182,15 @@ func (h *FrontHandler) PlayHTML(c *gin.Context) {
 
 	from, _ := strconv.Atoi(c.Query("from"))
 	nid, _ := strconv.Atoi(c.Query("nid"))
+	// 详情页“立即播放”不带参数时接回上次观看的线路/集数;
+	// 用户明确选集或切换线路时尊重本次选择, 不被历史记录覆盖。
+	_, hasFrom := c.GetQuery("from")
+	_, hasNid := c.GetQuery("nid")
+	if !hasFrom && !hasNid {
+		if progress := h.svc.GetProgress(c.ClientIP(), id); progress != nil {
+			from, nid = progress.FromIdx, progress.Nid
+		}
+	}
 	// 线路已按「是否配置启用播放器」过滤, 可能为空; 空时播放页展示提示, 不初始化播放器
 	var currentGroup *model.PlayGroup
 	var currentEp *model.PlayEp
@@ -366,16 +375,16 @@ func (h *FrontHandler) ListHTML(c *gin.Context) {
 	navTypes, _ := h.svc.GetTypes()
 	h.render.RenderCtx(c, "list", &render.Context{
 		Data: gin.H{
-			"TypeID":   resolvedTypeID,
-			"ParentID": parentID,
-			"TypeName": typeName,
-			"Children": children,
-			"Sort":     sort,
-			"List":     list,
-			"Page":     pd.Page,
+			"TypeID":    resolvedTypeID,
+			"ParentID":  parentID,
+			"TypeName":  typeName,
+			"Children":  children,
+			"Sort":      sort,
+			"List":      list,
+			"Page":      pd.Page,
 			"PageCount": pd.PageCount,
-			"Total":    pd.Total,
-			"PageNums": pageNums,
+			"Total":     pd.Total,
+			"PageNums":  pageNums,
 		},
 		Title:     typeName + " - 影片列表",
 		BodyClass: "page list",

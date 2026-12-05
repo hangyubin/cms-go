@@ -1,3 +1,4 @@
+{{define "head"}}<link rel="stylesheet" href="/vendor/aliplayer/aliplayer-min.css?v={{buildTag}}">{{end}}
 {{define "content"}}
 {{with .Data}}
 {{$vid := .Vod.VodID}}{{$vname := .Vod.VodName}}{{$from := .From}}{{$nid := .Nid}}
@@ -9,6 +10,7 @@
         <div class="player-wrap mxpro-player-wrap">
           <div id="player" style="position:absolute;top:0;left:0;width:100%;height:100%;background:#000"></div>
           <iframe id="player-frame" allowfullscreen frameborder="0" scrolling="no" style="display:none;width:100%;height:100%"></iframe>
+          <button type="button" id="ali-unmute" class="ali-unmute" style="display:none">点击开启声音</button>
         </div>
         {{else}}
         {{/* 所有线路均未配置启用播放器: 不初始化播放器, 展示提示 */}}
@@ -138,6 +140,7 @@
 {{define "scripts"}}
 <script src="/vendor/dplayer/hls.min.js?v={{buildTag}}"></script>
 <script src="/vendor/dplayer/DPlayer.min.js?v={{buildTag}}"></script>
+<script src="/vendor/aliplayer/aliplayer-min.js?v={{buildTag}}"></script>
 <script>
 (function(){
   var epData = {
@@ -147,12 +150,14 @@
     jxUrl: "{{.Data.PlayerConfig.JxURL}}",
     jxEnable: {{if .Data.PlayerConfig.JxEnable}}true{{else}}false{{end}},
     autoNext: {{if .Data.PlayerConfig.AutoNext}}true{{else}}false{{end}},
+    defaultPlayer: "{{.Data.PlayerConfig.Default}}",
     vodId: {{.Data.Vod.VodID}},
     from: {{.Data.From}},
     nid: {{.Data.Nid}},
     epName: {{if .Data.CurrentEp}}"{{.Data.CurrentEp.Name}}"{{else}}""{{end}}
   };
   var dp = null;                  // DPlayer 实例
+  var ali = null;                 // AliPlayer 实例
   var HLSJS_TYPE = 'iyhls';       // 自定义类型名: 强制走 hls.js(与苹果CMS dplayer.html 一致)
 
   // 识别媒体类型: m3u8→hls / flv→flv / mpd→dash / 其余 auto(mp4 走原生)
@@ -163,8 +168,13 @@
     if(/\.mpd(#|\?|$)/i.test(u)) return 'dash';
     return 'auto';
   }
+  // 播放器引擎仅由后台「系统设置 → 播放器设置 → 默认播放器」决定, 前台不提供切换
+  var engine = epData.defaultPlayer === 'aliplayer' ? 'aliplayer' : 'dplayer';
   function destroyPlayer(){
     if(dp){ try{ dp.destroy(); }catch(e){} dp=null; }
+    if(ali){ try{ ali.dispose(); }catch(e){} ali=null; }
+    var um=document.getElementById('ali-unmute');
+    if(um) um.style.display='none';
     var el=document.getElementById('player');
     if(el) el.innerHTML='';
   }
@@ -176,15 +186,113 @@
     if(fr){ fr.src=epData.jxUrl+encodeURIComponent(src); fr.style.display='block'; }
     if(el) el.style.display='none';
   }
-  function initPlayer(){
-    var el=document.getElementById('player');
-    if(!el||!epData.url) return;
-    if(typeof window.DPlayer==='undefined'){ setTimeout(initPlayer,80); return; }
-    destroyPlayer();
-    el.style.display='block';
-    var fr=document.getElementById('player-frame');
-    if(fr) fr.style.display='none';
+  function onPlayError(){
+    if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
+  }
+  // 自动连播: 播放结束跳转下一集
+  var nextRedirected = false;
+  function autoNext(){
+    if(nextRedirected) return;
+    if(epData.autoNext && epData.nextUrl){
+      nextRedirected = true;
+      window.location.href = '/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);
+    }
+  }
+  // 兜底监听原生 video: 自动连播 + 秒级记忆播放共用同一个媒体元素。
+  function bindNativeEnded(){
+    var v = document.querySelector('#player video');
+    if(!v){ setTimeout(bindNativeEnded, 300); return; }
+    if(!v.__iyEndedBound){
+      v.__iyEndedBound = true;
+      v.addEventListener('ended', autoNext);
+    }
+    bindPlaybackMemory(v);
+  }
+  // 播放上报
+  function reportPlay(){
+    var img = new Image();
+    img.src = '/api/vod/play?id='+epData.vodId+'&ep='+encodeURIComponent(epData.epName)+'&from='+epData.from+'&nid='+epData.nid;
+  }
 
+  // 记忆播放: 按影片+线路+集数隔离, 避免多源/多集之间串进度。
+  var memoryKey = 'iy_play_memory_v1:'+epData.vodId+':'+epData.from+':'+epData.nid;
+  var memoryVideo = null, lastMemorySave = 0, memoryToastTimer = null;
+  function readMemory(){
+    try{
+      var data = JSON.parse(localStorage.getItem(memoryKey) || 'null');
+      return data && isFinite(Number(data.time)) ? data : null;
+    }catch(e){ return null; }
+  }
+  function clearMemory(){ try{ localStorage.removeItem(memoryKey); }catch(e){} }
+  function formatMemoryTime(seconds){
+    seconds=Math.max(0,Math.floor(seconds||0));
+    var h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60),s=seconds%60;
+    if(h>0) return h+':'+('0'+m).slice(-2)+':'+('0'+s).slice(-2);
+    return ('0'+m).slice(-2)+':'+('0'+s).slice(-2);
+  }
+  function showMemoryTip(seconds){
+    var t=document.getElementById('toast');
+    if(!t) return;
+    t.textContent='已为你续播至 '+formatMemoryTime(seconds);
+    t.classList.add('show');
+    clearTimeout(memoryToastTimer);
+    memoryToastTimer=setTimeout(function(){ t.classList.remove('show'); },2600);
+  }
+  function applyMemory(v){
+    if(v.__iyMemoryApplied) return;
+    v.__iyMemoryApplied=true;
+    var data=readMemory();
+    if(!data) return;
+    // 超过 90 天的进度不再恢复, 同时清理该条本地记录。
+    if(data.updated && Date.now()-data.updated>90*24*3600*1000){ clearMemory(); return; }
+    var target=Number(data.time);
+    if(target<5){ clearMemory(); return; }
+    var duration=Number(v.duration);
+    if(isFinite(duration)&&duration>0){
+      if(target>=duration-10){ clearMemory(); return; }
+      target=Math.min(target,duration-10);
+    }
+    try{ v.currentTime=target; showMemoryTip(target); }
+    catch(e){
+      v.addEventListener('canplay',function(){
+        try{ v.currentTime=target; showMemoryTip(target); }catch(err){}
+      },{once:true});
+    }
+  }
+  function saveMemory(force,v){
+    v=v||memoryVideo||document.querySelector('#player video');
+    // 元数据恢复前不保存, 防止初始化时的 pause/0 秒事件覆盖已有进度。
+    if(!v||!v.__iyMemoryApplied||!isFinite(Number(v.currentTime))) return;
+    var now=Date.now();
+    if(!force&&now-lastMemorySave<5000) return;
+    lastMemorySave=now;
+    var current=Number(v.currentTime),duration=Number(v.duration);
+    if(v.ended||current<3||(isFinite(duration)&&duration>0&&current>=duration-5)){
+      clearMemory();
+      return;
+    }
+    try{
+      localStorage.setItem(memoryKey,JSON.stringify({
+        time:Math.round(current*10)/10,
+        duration:isFinite(duration)&&duration>0?duration:0,
+        updated:now
+      }));
+    }catch(e){}
+  }
+  function bindPlaybackMemory(v){
+    if(v.__iyMemoryBound) return;
+    v.__iyMemoryBound=true; memoryVideo=v;
+    if(v.readyState>=1) applyMemory(v);
+    else v.addEventListener('loadedmetadata',function(){ applyMemory(v); },{once:true});
+    v.addEventListener('timeupdate',function(){ saveMemory(false,v); });
+    v.addEventListener('pause',function(){ saveMemory(true,v); });
+    v.addEventListener('seeked',function(){ saveMemory(true,v); });
+    v.addEventListener('ended',clearMemory);
+  }
+  function saveMemoryOnExit(){ saveMemory(true); }
+
+  function initDPlayer(el){
+    if(typeof window.DPlayer==='undefined'){ setTimeout(initPlayer,80); return; }
     var type = detectType(epData.url);
     var video = { url: epData.url, type: type, pic: epData.cover };
     var customType;
@@ -206,16 +314,15 @@
             return;
           }
           try{ hls.destroy(); }catch(e){}
-          if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
+          onPlayError();
         });
         hls.loadSource(videoEl.src || epData.url);
         hls.attachMedia(videoEl);
       };
     }
 
-    var p;
     try{
-      p = new DPlayer({
+      dp = new DPlayer({
         container: el,
         video: video,
         customType: customType,
@@ -229,25 +336,90 @@
         chromecast: false,
         contextmenu: []
       });
-    }catch(e){ fallbackIframe(epData.url); return; }
-    dp = p;
+    }catch(e){ onPlayError(); return; }
     // 确保 DPlayer 容器填满 16:9 包裹层
     try{ var d=el.querySelector('.dplayer'); if(d){ d.style.width='100%'; d.style.height='100%'; } }catch(e){}
-    // 播放出错 → 解析接口兜底
-    p.on('error', function(){
-      if(epData.jxEnable && epData.jxUrl){ fallbackIframe(epData.url); }
-    });
-    // 自动连播: 播放结束跳转下一集
-    p.on('ended', function(){
-      if(epData.autoNext && epData.nextUrl){
-        window.location.href = '/play/'+epData.vodId+'.html?from='+epData.from+'&nid='+(epData.nid+1);
-      }
-    });
-    // 播放上报
-    var img = new Image();
-    img.src = '/api/vod/play?id='+epData.vodId+'&ep='+encodeURIComponent(epData.epName)+'&from='+epData.from+'&nid='+epData.nid;
+    dp.on('error', onPlayError);
+    dp.on('ended', autoNext);
+    bindNativeEnded();
   }
-  window.addEventListener('beforeunload', destroyPlayer);
+
+  function initAliPlayer(){
+    if(typeof window.Aliplayer==='undefined'){ setTimeout(initPlayer,80); return; }
+    try{
+      ali = new Aliplayer({
+        id: 'player',
+        source: epData.url,
+        cover: epData.cover,
+        width: '100%',
+        height: '100%',
+        autoplay: true,
+        isLive: false,
+        playsinline: true,
+        preload: true,
+        useH5Prism: true,   // 强制 H5 播放器(内置 m3u8 支持)
+        enableSystemMenu: false
+      });
+      // 优先尝试有声自动播放; 仅当浏览器拦截时才静音起播并提示开启声音
+      ali.on('ended', autoNext);
+      ali.on('error', onPlayError);
+      bindNativeEnded();
+      ensureAliAutoplay();
+    }catch(e){ onPlayError(); }
+  }
+  function showUnmute(show){
+    var um=document.getElementById('ali-unmute');
+    if(um) um.style.display=show?'inline-flex':'none';
+  }
+  // 优先有声自动播放: 浏览器允许时直接有声播放; 被策略拦截时降级为静音自动播放
+  var autoTries=0;
+  function ensureAliAutoplay(){
+    var v=document.querySelector('#player video');
+    if(!v){ if(++autoTries>80) return; setTimeout(ensureAliAutoplay,80); return; }
+    if(!v.paused && !v.muted){ showUnmute(false); return; }
+    var p;
+    try{ p=v.play(); }catch(e){}
+    if(p && p.then){ p.then(function(){ showUnmute(false); }).catch(function(){ fallbackMuted(v); }); }
+    // 兜底: 部分浏览器 play() 不返回 Promise 或静默失败
+    setTimeout(function(){ if(v.paused) fallbackMuted(v); }, 700);
+  }
+  function fallbackMuted(v){
+    if(!v.paused && v.muted){ showUnmute(true); return; }
+    try{ v.muted=true; }catch(e){}
+    try{ if(ali) ali.mute(); }catch(e){}
+    showUnmute(true);
+    try{ var p=v.play(); if(p&&p.catch)p.catch(function(){}); }catch(e){}
+  }
+
+  function initPlayer(){
+    var el=document.getElementById('player');
+    if(!el||!epData.url) return;
+    destroyPlayer();
+    el.style.display='block';
+    var fr=document.getElementById('player-frame');
+    if(fr) fr.style.display='none';
+    if(engine==='aliplayer'){ initAliPlayer(); }
+    else { initDPlayer(el); }
+    reportPlay();
+  }
+  function unmuteNow(){
+    var v=document.querySelector('#player video');
+    try{ if(v){ v.muted=false; } }catch(e){}
+    try{ if(ali) ali.unMute(); }catch(e){}
+    showUnmute(false);
+  }
+  var umBtn=document.getElementById('ali-unmute');
+  if(umBtn){ umBtn.addEventListener('click', unmuteNow); }
+  // 页面任意点击/按键也视为用户手势, 自动恢复声音, 无需精确点按钮
+  function unlockOnGesture(){
+    if(!umBtn || umBtn.style.display==='none') return;
+    unmuteNow();
+  }
+  document.addEventListener('pointerdown', unlockOnGesture, true);
+  document.addEventListener('keydown', unlockOnGesture, true);
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden') saveMemoryOnExit(); });
+  window.addEventListener('pagehide',saveMemoryOnExit);
+  window.addEventListener('beforeunload', saveMemoryOnExit);
   if(document.readyState==='complete') initPlayer();
   else window.addEventListener('load', initPlayer);
 })();

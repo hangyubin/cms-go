@@ -32,6 +32,11 @@ type Collect struct {
 	CollectFilterActor string `gorm:"column:collect_filter_actor;size:255" json:"collect_filter_actor"`  // 演员关键词过滤(逗号分隔, 命中则丢弃)
 	CollectOpt      int    `gorm:"column:collect_opt" json:"collect_opt"` // 0自动入库 1仅测试
 	CollectSyncPicOpt int  `gorm:"column:collect_sync_pic_opt" json:"collect_sync_pic_opt"`
+	// 合并规则(采集入库时对同名影片的处理策略, 参考苹果CMS): 不同资源站重名影片合并为一条、
+	// 按 flag 追加播放线路, 不同线路由不同播放器承载(电影天堂 dyttm3u8 / 非凡 ffm3u8 等)。
+	CollectMerge     int `gorm:"column:collect_merge;default:1" json:"collect_merge"`           // 1=合并同名影片(更新+追加播放源) 0=不合并(全部新增)
+	CollectMergeMode int `gorm:"column:collect_merge_mode;default:0" json:"collect_merge_mode"` // 0=精确(分类+片名+年份, 任一方年份为空兜底合并) 1=宽松(分类+片名, 忽略年份差异)
+	CollectMergeKeep int `gorm:"column:collect_merge_keep;default:1" json:"collect_merge_keep"` // 1=空值保留旧值(防多站互覆盖) 0=新值(含空)覆盖旧值
 	// CollectTypeBind 已废弃(保留字段兼容旧数据)。分类绑定改用全局 CollectBind 表(苹果CMS模式)
 	CollectTypeBind string `gorm:"column:collect_type_bind;type:text" json:"collect_type_bind"`
 	// CollectTimer 定时采集时间(每天), HH:MM 逗号分隔多个, 如 "02:00,14:00"; 空=不启用定时

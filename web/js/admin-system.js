@@ -42,6 +42,7 @@ function adminSystem(ctx) {
       d.player_jx_enable = d.player_jx_enable ?? '1';
       d.player_autonext = d.player_autonext ?? '1';
       d.player_preload = d.player_preload ?? 'auto';
+      d.player_default = d.player_default ?? 'dplayer';
       // 登录页设置默认值
       d.login_bg = d.login_bg ?? 'dark';
       d.login_bg_img = d.login_bg_img ?? '';

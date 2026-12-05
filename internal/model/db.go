@@ -52,6 +52,12 @@ func Init(cfg *config.Config) error {
 		return fmt.Errorf("修复 mac_vod 表结构失败: %w", err)
 	}
 
+	// 为 mac_collect 补齐"合并规则"列(幂等): 缺失列带 DEFAULT 添加, 存量行回填默认值,
+	// 保证升级后既有规则默认"开启合并 / 精确匹配 / 空值保留", 不改变当前采集行为。
+	if err := ensureCollectMergeColumns(db); err != nil {
+		return fmt.Errorf("补齐 mac_collect 合并规则列失败: %w", err)
+	}
+
 	// 初始化默认管理员
 	if err := ensureAdmin(cfg.Server.AdminUser, cfg.Server.AdminPass); err != nil {
 		return err
@@ -226,6 +232,7 @@ func ensureSettings(server config.ServerConfig) error {
 		"player_jx_enable": "1",                          // 是否启用兜底解析接口(1 启用 0 禁用)
 		"player_autonext":  "1",                          // 播放页默认是否开启自动连播(1 开启 0 关闭)
 		"player_preload":   "auto",                       // 播放器预加载策略 auto/metadata/none
+		"player_default":   "dplayer",                    // 默认播放器: dplayer/aliplayer(访客可在播放页切换)
 		// 登录页设置
 		"login_bg":     "dark",    // 登录页背景预设: dark/brand/ocean/night/custom
 		"login_bg_img": "",        // 自定义背景图 URL(login_bg=custom 时生效)
@@ -240,6 +247,39 @@ func ensureSettings(server config.ServerConfig) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// ensureCollectMergeColumns 为 mac_collect 补齐合并规则相关列(幂等)。
+// 缺失列用 ALTER TABLE ADD COLUMN ... NOT NULL DEFAULT 添加 —— MySQL 会以默认值回填已有行,
+// 因此升级后存量规则默认: 合并开启(1)、精确匹配(0)、空值保留(1), 行为与升级前一致。
+// 列已存在则跳过, 不覆盖用户在后台修改过的值。
+func ensureCollectMergeColumns(db *gorm.DB) error {
+	table := TableName("collect")
+	cols := []struct {
+		name string
+		def  string // 列定义片段, 不含列名
+	}{
+		{"collect_merge", "tinyint NOT NULL DEFAULT 1"},
+		{"collect_merge_mode", "tinyint NOT NULL DEFAULT 0"},
+		{"collect_merge_keep", "tinyint NOT NULL DEFAULT 1"},
+	}
+	for _, c := range cols {
+		var n int64
+		if err := db.Raw(
+			"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+			table, c.name,
+		).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if err := db.Exec(fmt.Sprintf("ALTER TABLE `%s` ADD COLUMN `%s` %s", table, c.name, c.def)).Error; err != nil {
+			return fmt.Errorf("添加列 %s 失败: %w", c.name, err)
+		}
+		slog.Info("mac_collect 已补齐合并规则列", "column", c.name)
 	}
 	return nil
 }

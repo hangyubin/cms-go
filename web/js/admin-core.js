@@ -81,7 +81,8 @@ function adminCore(ctx) {
   };
 
   const http = async (path, options = {}) => {
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = {};
+    if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
     if (token.value) headers['Authorization'] = 'Bearer ' + token.value;
     const r = await fetch('/api/admin' + path, { ...options, headers });
     const j = await r.json();

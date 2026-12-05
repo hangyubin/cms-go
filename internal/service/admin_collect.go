@@ -102,6 +102,7 @@ func (s *AdminService) SaveCollect(c *model.Collect) error {
 					"CollectAppkey", "CollectParam", "CollectFilter", "CollectFilterFrom",
 					"CollectFilterYear", "CollectFilterLang", "CollectFilterArea", "CollectFilterActor",
 					"CollectOpt", "CollectSyncPicOpt", "CollectTypeBind",
+					"CollectMerge", "CollectMergeMode", "CollectMergeKeep",
 					"CollectTimer", "CollectInterval", "CollectAutoRange").
 				Updates(c).Error; err != nil {
 				return err

@@ -14,7 +14,7 @@ function adminSetup() {
   // 菜单切换时加载对应页面数据
   watch(core.menu, m => {
     if (m === 'dashboard') core.loadDashboard();
-    if (m === 'vods') { data.loadVods(); data.loadFilterOptions(); }
+    if (m === 'vods') { data.loadTypes(); data.loadVods(); data.loadFilterOptions(); data.loadVodPlayers(); }
     if (m === 'types') data.loadTypes();
     if (m === 'actors') data.loadActors();
     if (m === 'collects') { collect.loadCollects(); collect.loadTasks(); collect.loadCollectLogs(); }

@@ -98,13 +98,14 @@ type PlayerConfig struct {
 	JxEnable bool   `json:"jx_enable"` // 是否启用兜底解析
 	AutoNext bool   `json:"auto_next"` // 默认自动连播
 	Preload  string `json:"preload"`   // 预加载策略
+	Default  string `json:"default"`   // 默认播放器 dplayer/aliplayer
 }
 
 // GetPlayerConfig 读取播放器相关设置
 func (s *FrontService) GetPlayerConfig() *PlayerConfig {
 	var rows []model.SiteSetting
 	s.db.Where("skey IN ?", []string{
-		"player_jx_url", "player_jx_enable", "player_autonext", "player_preload",
+		"player_jx_url", "player_jx_enable", "player_autonext", "player_preload", "player_default",
 	}).Find(&rows)
 	m := map[string]string{}
 	for _, r := range rows {
@@ -115,12 +116,16 @@ func (s *FrontService) GetPlayerConfig() *PlayerConfig {
 		JxEnable: m["player_jx_enable"] != "0",
 		AutoNext: m["player_autonext"] != "0",
 		Preload:  m["player_preload"],
+		Default:  m["player_default"],
 	}
 	if cfg.JxURL == "" {
 		cfg.JxURL = "https://jx.xmflv.com/?url="
 	}
 	if cfg.Preload == "" {
 		cfg.Preload = "auto"
+	}
+	if cfg.Default != "aliplayer" {
+		cfg.Default = "dplayer"
 	}
 	return cfg
 }
@@ -308,16 +313,16 @@ func (s *FrontService) GetTypes() ([]TypeItem, error) {
 
 // ListQuery 列表查询参数
 type ListQuery struct {
-	TypeID  int
+	TypeID   int
 	ParentID int
-	Page    int
+	Page     int
 	PageSize int
-	Sort    string // new/hits/score
-	Class   string // 剧情(vod_class 标签, 模糊匹配, 与 maccms 一致)
-	Year    string
-	Area    string
-	Lang    string
-	Letter  string
+	Sort     string // new/hits/score
+	Class    string // 剧情(vod_class 标签, 模糊匹配, 与 maccms 一致)
+	Year     string
+	Area     string
+	Lang     string
+	Letter   string
 }
 
 // ListVod 视频列表(支持分类/筛选/排序/分页)
@@ -422,7 +427,7 @@ func (s *FrontService) topByCount(column string, limit int) []string {
 	}
 	s.db.Model(&model.Vod{}).
 		Select(column + " AS val, COUNT(*) AS n").
-		Where("vod_status = 1 AND "+column+" != ''").
+		Where("vod_status = 1 AND " + column + " != ''").
 		Group(column).
 		Order("n DESC").
 		Limit(limit).
@@ -576,14 +581,14 @@ func (s *FrontService) AddPlayLog(vodID int, vodName, ip, ep string, fromIdx, ni
 
 // HistoryItem 观看历史条目
 type HistoryItem struct {
-	VodID     int    `json:"vod_id"`
-	VodName   string `json:"vod_name"`
-	VodPic    string `json:"vod_pic"`
+	VodID      int    `json:"vod_id"`
+	VodName    string `json:"vod_name"`
+	VodPic     string `json:"vod_pic"`
 	VodRemarks string `json:"vod_remarks"`
-	EpName    string `json:"ep_name"`
-	FromIdx   int    `json:"from_idx"`
-	Nid       int    `json:"nid"`
-	CreatedAt int64  `json:"created_at"`
+	EpName     string `json:"ep_name"`
+	FromIdx    int    `json:"from_idx"`
+	Nid        int    `json:"nid"`
+	CreatedAt  int64  `json:"created_at"`
 }
 
 // GetHistory 观看历史: 按 IP 取最近播放, 同视频取最新一条(含进度)
@@ -634,7 +639,7 @@ func (s *FrontService) GetHistory(ip string, limit int) ([]HistoryItem, error) {
 func (s *FrontService) GetProgress(ip string, vodID int) *model.PlayLog {
 	var l model.PlayLog
 	if err := s.db.Where("ip = ? AND vod_id = ?", ip, vodID).
-		Order("created_at DESC").First(&l).Error; err != nil {
+		Order("created_at DESC, id DESC").First(&l).Error; err != nil {
 		return nil
 	}
 	return &l
@@ -716,7 +721,7 @@ func (s *FrontService) SearchHot(limit int) []string {
 	s.db.Model(&model.Vod{}).
 		Where("vod_status = 1 AND vod_name != ''").
 		Order("vod_hits DESC").
-		Limit(limit * 3).
+		Limit(limit*3).
 		Pluck("vod_name", &names)
 	// 去重 + 截断
 	seen := map[string]bool{}
@@ -739,7 +744,7 @@ func (s *FrontService) SearchHot(limit int) []string {
 // RankList 排行榜: 按分类取播放量最高的视频(对标苹果CMS get_rank)
 // SitemapURL 站点地图 URL
 type SitemapURL struct {
-	Loc string `json:"loc"`
+	Loc     string `json:"loc"`
 	Lastmod string `json:"lastmod"`
 }
 
